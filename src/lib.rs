@@ -1,8 +1,12 @@
 //! A self-hosted album viewer for photos and videos on a filesystem.
 
+pub mod api;
+pub mod auth;
 pub mod config;
+pub mod db;
 pub mod health;
 pub mod server;
+pub mod users;
 
 /// The released version, which the build gets from the release workflow. Anything else is 0.0.0.
 pub const VERSION: &str = match option_env!("PHOTOS_VERSION") {

@@ -11,6 +11,8 @@ pub struct Config {
     pub library: PathBuf,
     /// Where the database and the generated thumbnails and previews are kept.
     pub data: PathBuf,
+    /// What this instance calls itself, to tell several of them apart.
+    pub title: String,
 }
 
 impl Config {
@@ -31,6 +33,7 @@ impl Config {
                 .map_err(|_| format!("PHOTOS_BIND is \"{bind}\", expected an address like 0.0.0.0:8080"))?,
             library: path("PHOTOS_LIBRARY", "/library"),
             data: path("PHOTOS_DATA", "/data"),
+            title: get("PHOTOS_TITLE").unwrap_or("Photos".into()),
         })
     }
 }
