@@ -9,6 +9,8 @@ use tokio::sync::Semaphore;
 
 use crate::config::Config;
 use crate::db::{self, Db};
+use crate::media::{Generated, Tools};
+use crate::scan::Scanner;
 use crate::users;
 
 pub type AppState = Arc<App>;
@@ -21,6 +23,8 @@ pub struct App {
     pub cookie: String,
     /// Password checks run one at a time, so guessing can't take up the whole CPU.
     pub password_checks: Semaphore,
+    pub tools: Tools,
+    pub scanner: Scanner,
 }
 
 impl App {
@@ -29,11 +33,18 @@ impl App {
         let instance = db
             .with(|c| db::setting(c, "instance_id", users::random_hex::<4>))
             .map_err(|error| error.to_string())?;
+        let tools = Tools {
+            ffmpeg: config.ffmpeg.clone(),
+            ffprobe: config.ffprobe.clone(),
+            generated: Generated::new(&config.data),
+        };
         Ok(Arc::new(Self {
             config,
             db,
             cookie: format!("photos_{instance}"),
             password_checks: Semaphore::new(1),
+            tools,
+            scanner: Scanner::default(),
         }))
     }
 }

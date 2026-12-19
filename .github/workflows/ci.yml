@@ -21,8 +21,16 @@ jobs:
   checks:
     name: Format, lint and test
     runs-on: ubuntu-latest
+    # For its FFmpeg: 7 is the oldest that can read a phone's HEIC photos, and Ubuntu's is older.
+    container: rust:1.96.0-trixie
     timeout-minutes: 20
     steps:
+      - name: Install FFmpeg
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends ffmpeg >/dev/null
+          ffmpeg -version | head -1
+
       - name: Checkout
         uses: actions/checkout@v7
         with:
@@ -47,6 +55,9 @@ jobs:
 
       - name: Test
         if: ${{ !cancelled() }}
+        env:
+          # Without FFmpeg the tests that need it skip themselves, which would be wrong here.
+          PHOTOS_REQUIRE_FFMPEG: "1"
         run: cargo test --locked
 
   # The release workflow builds from the same Dockerfile, so a change that breaks it fails here
