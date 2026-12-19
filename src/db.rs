@@ -46,10 +46,12 @@ impl Db {
                     "can't open {}: {error}. Can this user write to the directory?",
                     path.display()
                 )
-            })
+            })?
+            .ok_or_else(|| format!("{} is from a newer version of photos", path.display()))
     }
 
-    fn connect(path: &Path) -> rusqlite::Result<Self> {
+    /// `None` if a newer release has changed the schema to one this doesn't know.
+    fn connect(path: &Path) -> rusqlite::Result<Option<Self>> {
         let mut connection = Connection::open(path)?;
         // The account commands write from a process of their own while the server runs.
         connection.busy_timeout(Duration::from_secs(10))?;
@@ -59,8 +61,8 @@ impl Db {
              PRAGMA foreign_keys = ON;
              PRAGMA cache_size = -1024;",
         )?;
-        migrate(&mut connection)?;
-        Ok(Self(Arc::new(Mutex::new(connection))))
+        let known = migrate(&mut connection)?;
+        Ok(known.then(|| Self(Arc::new(Mutex::new(connection)))))
     }
 
     /// Runs `work` with the connection, on this thread.
@@ -82,7 +84,8 @@ impl Db {
     }
 }
 
-fn migrate(connection: &mut Connection) -> rusqlite::Result<()> {
+/// Brings the schema up to date. False if it's newer than this release.
+fn migrate(connection: &mut Connection) -> rusqlite::Result<bool> {
     // Immediate, so that two processes starting at once don't both migrate.
     let transaction = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let version: u32 = transaction.query_row("PRAGMA user_version", [], |row| row.get(0))?;
@@ -93,7 +96,8 @@ fn migrate(connection: &mut Connection) -> rusqlite::Result<()> {
     if version < latest {
         transaction.pragma_update(None, "user_version", latest)?;
     }
-    transaction.commit()
+    transaction.commit()?;
+    Ok(version <= latest)
 }
 
 /// The setting `key`, which is `default()` from the first time it's asked for.
