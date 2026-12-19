@@ -1,0 +1,9 @@
+# The Dockerfile copies only what cargo needs (and prebuilt/ for releases), so none of this would
+# reach an image. Leaving it out keeps the context the builder is sent small.
+.git/
+.github/
+target/
+data/
+library/
+*.md
+.DS_Store
