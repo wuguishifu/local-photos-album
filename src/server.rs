@@ -9,6 +9,7 @@ use tokio::signal::unix::{SignalKind, signal};
 
 use crate::api::{App, AppState};
 use crate::auth;
+use crate::browse;
 use crate::config::Config;
 use crate::scan;
 
@@ -20,6 +21,10 @@ pub fn router(app: AppState) -> Router {
     // Everything here needs a session. What doesn't is listed below it.
     let private = Router::new()
         .route("/api/session", get(auth::session))
+        .route("/api/albums", get(browse::top))
+        .route("/api/albums/{id}", get(browse::album))
+        .route("/api/albums/{id}/items", get(browse::items))
+        .route("/media/{id}/{kind}", get(browse::media))
         .route("/api/scan", get(scan::status).post(scan::start))
         .route_layer(middleware::from_fn_with_state(app.clone(), auth::require_user));
     Router::new()
