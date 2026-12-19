@@ -10,6 +10,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use crate::api::{App, AppState};
 use crate::auth;
 use crate::config::Config;
+use crate::scan;
 
 /// How long open requests (a video being watched, say) get to finish after a stop signal. Docker
 /// kills a container 10 seconds after asking it to stop.
@@ -19,6 +20,7 @@ pub fn router(app: AppState) -> Router {
     // Everything here needs a session. What doesn't is listed below it.
     let private = Router::new()
         .route("/api/session", get(auth::session))
+        .route("/api/scan", get(scan::status).post(scan::start))
         .route_layer(middleware::from_fn_with_state(app.clone(), auth::require_user));
     Router::new()
         .merge(private)
@@ -39,6 +41,7 @@ pub async fn serve(config: Config) -> Result<(), String> {
     let mut interrupt = signal(SignalKind::interrupt()).map_err(|error| error.to_string())?;
     eprintln!("photos {} listening on {}", crate::VERSION, config.bind);
 
+    tokio::spawn(scan::resume(app.clone()));
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
     let server = axum::serve(listener, router(app)).with_graceful_shutdown(async {
         let _ = stopped.await;
@@ -67,6 +70,15 @@ pub(crate) mod tests {
     use super::*;
     use crate::users;
 
+    /// Where a tool is, going by PATH.
+    fn tool(name: &str) -> std::path::PathBuf {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        std::env::split_paths(&path)
+            .map(|dir| dir.join(name))
+            .find(|path| path.exists())
+            .unwrap_or(name.into())
+    }
+
     /// An app with one user, and the cookie of a session of theirs.
     pub struct Client {
         pub app: AppState,
@@ -76,13 +88,21 @@ pub(crate) mod tests {
 
     impl Client {
         pub fn new() -> Self {
+            Self::with(|_| {})
+        }
+
+        pub fn with(change: impl FnOnce(&mut Config)) -> Self {
             let dir = tempfile::tempdir().unwrap();
-            let config = Config {
+            let mut config = Config {
                 bind: "127.0.0.1:0".parse().unwrap(),
                 library: dir.path().join("library"),
                 data: dir.path().join("data"),
                 title: "Test".into(),
+                ffmpeg: tool("ffmpeg"),
+                ffprobe: tool("ffprobe"),
+                jobs: 2,
             };
+            change(&mut config);
             let app = App::new(config).unwrap();
             let token = app.db.with(|c| {
                 users::add(c, "bo", "correct horse").unwrap();

@@ -8,7 +8,8 @@ use rusqlite::{Connection, OptionalExtension};
 
 /// Each entry takes the schema from the version before it to its own. Released entries never
 /// change: a new version is a new entry.
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
     CREATE TABLE settings (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
@@ -27,7 +28,41 @@ const MIGRATIONS: &[&str] = &["
         expires_at INTEGER NOT NULL
     ) STRICT;
     CREATE INDEX sessions_by_user ON sessions (user_id);
-"];
+",
+    "
+    -- A folder with photos or videos somewhere in it. The library itself is the one without a
+    -- parent, and its path is empty. Ids are never reused, so a URL with one can be cached forever.
+    CREATE TABLE albums (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        parent_id INTEGER REFERENCES albums (id) ON DELETE CASCADE,
+        path TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        -- the last scan that found it
+        scan INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX albums_by_parent ON albums (parent_id);
+
+    CREATE TABLE items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        album_id INTEGER NOT NULL REFERENCES albums (id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        is_video INTEGER NOT NULL,
+        size INTEGER NOT NULL,
+        mtime_ms INTEGER NOT NULL,
+        -- seconds since 1970: when it was taken, or the file's modification time if it doesn't say
+        taken_at INTEGER NOT NULL,
+        duration_ms INTEGER,
+        has_thumb INTEGER NOT NULL DEFAULT 0,
+        has_preview INTEGER NOT NULL DEFAULT 0,
+        -- everything that should be generated for it has been
+        done INTEGER NOT NULL DEFAULT 0,
+        error TEXT,
+        UNIQUE (album_id, name)
+    ) STRICT;
+    CREATE INDEX items_in_order ON items (album_id, taken_at, id, has_thumb, mtime_ms);
+    CREATE INDEX items_to_do ON items (id) WHERE done = 0;
+",
+];
 
 /// A handle to the one connection, which everything takes turns with: a household's requests don't
 /// need more, and each connection has its own cache.

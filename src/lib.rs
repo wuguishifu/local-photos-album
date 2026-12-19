@@ -5,6 +5,9 @@ pub mod auth;
 pub mod config;
 pub mod db;
 pub mod health;
+pub mod library;
+pub mod media;
+pub mod scan;
 pub mod server;
 pub mod users;
 

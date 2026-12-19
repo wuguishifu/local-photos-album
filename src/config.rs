@@ -13,6 +13,10 @@ pub struct Config {
     pub data: PathBuf,
     /// What this instance calls itself, to tell several of them apart.
     pub title: String,
+    pub ffmpeg: PathBuf,
+    pub ffprobe: PathBuf,
+    /// How many photos are processed at once. Videos always go one at a time.
+    pub jobs: usize,
 }
 
 impl Config {
@@ -34,6 +38,16 @@ impl Config {
             library: path("PHOTOS_LIBRARY", "/library"),
             data: path("PHOTOS_DATA", "/data"),
             title: get("PHOTOS_TITLE").unwrap_or("Photos".into()),
+            ffmpeg: path("PHOTOS_FFMPEG", "/bin/ffmpeg"),
+            ffprobe: path("PHOTOS_FFPROBE", "/bin/ffprobe"),
+            jobs: match get("PHOTOS_JOBS") {
+                Some(jobs) => jobs
+                    .parse()
+                    .ok()
+                    .filter(|jobs| *jobs > 0)
+                    .ok_or(format!("PHOTOS_JOBS is \"{jobs}\", expected a number from 1"))?,
+                None => std::thread::available_parallelism().map_or(1, |cores| cores.get().min(4)),
+            },
         })
     }
 }
@@ -54,6 +68,11 @@ mod tests {
     fn empty_means_unset() {
         let config = Config::from_lookup(|_| Some(String::new())).unwrap();
         assert_eq!(config.data, PathBuf::from("/data"));
+    }
+
+    #[test]
+    fn rejects_no_jobs() {
+        assert!(Config::from_lookup(|name| (name == "PHOTOS_JOBS").then(|| "0".into())).is_err());
     }
 
     #[test]
