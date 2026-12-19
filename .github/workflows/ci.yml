@@ -1,0 +1,128 @@
+name: CI
+
+# Checks formatting, lints and tests for every pull request. "CI result" sums up the other jobs, so
+# it's the one check to require in branch protection.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  # A new push to a PR replaces the run for the old one.
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  checks:
+    name: Format, lint and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      # With no toolchain named, rustup installs the one rust-toolchain.toml pins, with its
+      # components.
+      - name: Setup Rust
+        run: rustup toolchain install
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+
+      # Each check step runs even if one before it failed, so one run reports every failure.
+      - name: Format
+        if: ${{ !cancelled() }}
+        run: cargo fmt --all --check
+
+      - name: Lint
+        if: ${{ !cancelled() }}
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Test
+        if: ${{ !cancelled() }}
+        run: cargo test --locked
+
+  # The release workflow builds from the same Dockerfile, so a change that breaks it fails here
+  # rather than on main.
+  image:
+    name: Docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: photos:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Without PHOTOS_VERSION a build reports 0.0.0.
+      - name: Check image
+        run: |
+          REPORTED=$(docker run --rm photos:ci --version)
+          if [ "$REPORTED" != "photos 0.0.0" ]; then
+            echo "::error::the image reports \"$REPORTED\", expected \"photos 0.0.0\""
+            exit 1
+          fi
+          echo "Reports $REPORTED"
+
+      # `docker stop` sends SIGTERM: the server has to exit by itself, with 0.
+      - name: Check health and shutdown
+        run: |
+          docker run --detach --name photos photos:ci
+          STATUS=starting
+          for _ in $(seq 1 60); do
+            STATUS=$(docker inspect --format '{{.State.Health.Status}}' photos)
+            if [ "$STATUS" != starting ]; then
+              break
+            fi
+            sleep 1
+          done
+          if [ "$STATUS" != healthy ]; then
+            echo "::error::the container is \"$STATUS\", expected \"healthy\""
+            docker inspect --format '{{json .State.Health}}' photos
+            docker logs photos
+            exit 1
+          fi
+          echo "Healthy"
+          docker stop -t 10 photos
+          docker logs photos
+          CODE=$(docker inspect --format '{{.State.ExitCode}}' photos)
+          if [ "$CODE" != 0 ]; then
+            echo "::error::the server exited with $CODE after SIGTERM, expected 0"
+            exit 1
+          fi
+          echo "Stopped cleanly"
+
+  result:
+    name: CI result
+    needs: [checks, image]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check results
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          if [[ " $RESULTS " == *" failure "* || " $RESULTS " == *" cancelled "* ]]; then
+            exit 1
+          fi

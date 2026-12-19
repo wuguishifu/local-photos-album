@@ -1,0 +1,34 @@
+[package]
+name = "local-photos-album"
+# Releases don't change this: the release workflow passes the version to the build as
+# PHOTOS_VERSION (see src/lib.rs).
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.96"
+description = "A small self-hosted album viewer for photos and videos on a filesystem"
+repository = "https://github.com/wuguishifu/local-photos-album"
+publish = false
+
+[lib]
+name = "photos"
+path = "src/lib.rs"
+
+[[bin]]
+name = "photos"
+path = "src/main.rs"
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+tokio = { version = "1.54", default-features = false, features = ["macros", "net", "rt", "signal", "sync", "time"] }
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+dbg_macro = "warn"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
