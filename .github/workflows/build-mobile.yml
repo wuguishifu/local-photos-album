@@ -1,0 +1,103 @@
+name: Build Mobile
+
+# Releases the mobile app when a merge to main affects it, or whenever it's run by hand. The release
+# itself is apps/mobile/.eas/workflows/build.yml, run on EAS's machines: it ships an OTA update when
+# a store build with the same native fingerprint exists, and otherwise builds and submits to
+# TestFlight.
+on:
+  push:
+    branches:
+      - main
+    # A cheap first filter, so server-only merges don't install packages. Nx decides from here.
+    paths:
+      - 'apps/mobile/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'nx.json'
+      - '.github/workflows/build-mobile.yml'
+      - '!**.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # nx-set-shas reads past runs of this workflow to find the last successful one
+  actions: read
+
+concurrency:
+  group: build-mobile
+  # Never cancel a release halfway through; queue the next run instead.
+  cancel-in-progress: false
+
+jobs:
+  # Only uploads the checkout and starts the EAS workflow: waiting would hold a runner through EAS's
+  # free-tier queue. So a failed EAS run doesn't fail this run, and the next merge won't release the
+  # app again unless it's affected. The EAS workflow sends a notification when it fails; rerun it by
+  # running this workflow by hand, or from apps/mobile with `eas workflow:run .eas/workflows/build.yml`.
+  build:
+    name: Build mobile app
+    # Put "skip-mobile-build" in the PR title or merge commit message to skip this merge's release,
+    # or "no-deploy" to skip it along with every other deploy workflow. The run is then marked
+    # skipped rather than successful, so nx-set-shas keeps the last real release as the base and the
+    # next merge picks up these changes too. Manual runs ignore both.
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch'
+      || (!contains(github.event.head_commit.message, 'skip-mobile-build')
+      && !contains(github.event.head_commit.message, 'no-deploy')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # nx affected needs the history between the base and head commits
+          fetch-depth: 0
+
+      # Reads the version from packageManager in package.json
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      # Nx needs them to build the project graph, and eas-cli to read the app config.
+      - name: Install packages
+        run: pnpm install --frozen-lockfile
+
+      # Base is the commit of the last successful run of this workflow on main.
+      - name: Derive base and head SHAs
+        uses: nrwl/nx-set-shas@v5
+        with:
+          main-branch-name: main
+
+      - name: Check whether the app is affected
+        id: affected
+        env:
+          MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          if [ "$MANUAL" == "true" ]; then
+            echo "Run by hand, so releasing whatever changed"
+            echo "mobile=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          AFFECTED=$(pnpm --silent nx show projects --affected --base="$NX_BASE" --head="$NX_HEAD" --json)
+          echo "Affected projects ($NX_BASE..$NX_HEAD): $AFFECTED"
+          MOBILE=$(echo "$AFFECTED" | jq 'index("mobile") != null')
+          echo "mobile=$MOBILE" >> "$GITHUB_OUTPUT"
+
+      - name: Setup EAS
+        if: steps.affected.outputs.mobile == 'true'
+        uses: expo/expo-github-action@v9
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Run EAS workflow
+        if: steps.affected.outputs.mobile == 'true'
+        working-directory: apps/mobile
+        run: eas workflow:run .eas/workflows/build.yml --non-interactive
