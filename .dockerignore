@@ -1,10 +1,10 @@
-# The Dockerfile copies only what cargo needs (and prebuilt/ for releases), so none of this would
-# reach an image. Leaving it out keeps the context the builder is sent small.
-.git/
-.github/
-target/
-data/
-library/
-mobile/
-*.md
-.DS_Store
+# Only what the Dockerfile copies, so the context the builder is sent stays small however many other
+# apps there are.
+*
+!apps/server
+!apps/web
+!prebuilt
+apps/server/target
+apps/server/data
+apps/server/library
+**/.DS_Store

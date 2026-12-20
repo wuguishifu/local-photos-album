@@ -1,16 +1,8 @@
 {
-  "name": "photos-mobile",
+  "name": "@org/mobile",
   "version": "1.0.0",
   "private": true,
   "main": "expo-router/entry",
-  "packageManager": "pnpm@12.8.1",
-  "scripts": {
-    "start": "expo start",
-    "ios": "expo run:ios",
-    "android": "expo run:android",
-    "typecheck": "tsc --noEmit",
-    "test": "node --test \"src/**/*.test.ts\""
-  },
   "dependencies": {
     "@shopify/flash-list": "~2.3.3",
     "@tanstack/react-query": "^5.108.9",
@@ -39,7 +31,6 @@
   "devDependencies": {
     "@types/node": "^24.19.5",
     "@types/react": "~19.3.0",
-    "prettier": "^3.10.3",
     "typescript": "~6.0.3"
   }
 }

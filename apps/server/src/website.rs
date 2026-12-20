@@ -13,7 +13,7 @@ use crate::users;
 
 macro_rules! asset {
     ($name:literal, $kind:literal) => {
-        ($name, $kind, include_str!(concat!("../web/", $name)))
+        ($name, $kind, include_str!(concat!("../../web/src/", $name)))
     };
 }
 
@@ -42,7 +42,7 @@ impl Website {
             .replace('&', "&amp;")
             .replace('<', "&lt;")
             .replace('"', "&quot;");
-        let page = include_str!("../web/index.html").replace("{{title}}", &title);
+        let page = include_str!("../../web/src/index.html").replace("{{title}}", &title);
         let all: String = ASSETS
             .iter()
             .map(|asset| asset.2)

@@ -1,0 +1,11 @@
+pnpm-lock.yaml
+.nx
+apps/mobile/.expo
+apps/mobile/expo-env.d.ts
+apps/mobile/ios
+apps/mobile/android
+# The server is formatted by rustfmt, and the website by hand.
+apps/server
+apps/web
+.github
+*.md

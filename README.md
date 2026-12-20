@@ -165,7 +165,7 @@ comes back with a scan.
 
 ## Mobile app
 
-`mobile` has an app for iOS, and eventually Android, for looking at the albums. It can't change or
+`apps/mobile` has an app for iOS, and eventually Android, for looking at the albums. It can't change or
 scan anything. Unlike the website, it isn't tied to one instance: add as many libraries as you like,
 each with its own address, name and account, and switch between them in the sidebar.
 
@@ -178,39 +178,55 @@ if the address was typed with `http://` in front.
 
 ## Development
 
-It's one Rust program, in `src`, with the website in `web` built in. With FFmpeg in `PATH`:
+This is an [Nx](https://nx.dev) workspace, with everything in `apps`:
+
+| | |
+|---|---|
+| `server` | The Rust program: the API, the scans, and the website built in |
+| `web` | The website. Plain files with nothing to build, which the server compiles in |
+| `mobile` | The mobile app, made with [Expo](https://expo.dev) |
+
+It needs Node, pnpm and Rust. Run `pnpm install` once, and then `pnpm nx <target> <project>` from
+anywhere in the repository.
+
+### Server and website
+
+With FFmpeg in `PATH`:
 
 ```sh
 export PHOTOS_LIBRARY=~/Pictures/test PHOTOS_DATA=./data
 export PHOTOS_FFMPEG=$(which ffmpeg) PHOTOS_FFPROBE=$(which ffprobe)
-cargo run -- user add me
-cargo run
+(cd apps/server && cargo run -- user add me)
+pnpm nx serve server
 ```
 
-The mobile app is a separate [Expo](https://expo.dev) project. With Xcode and pnpm:
+A relative path, like `./data` here, starts at `apps/server`. Restart the server to see changes to the
+website.
+
+CI runs the same checks as these on every pull request:
 
 ```sh
-cd mobile
-pnpm install
-pnpm ios         # builds it, and opens it in the simulator
-pnpm typecheck
-pnpm test
+pnpm nx run-many -t format-check,lint,test -p server
+```
+
+It also builds the image, which is `docker build -f apps/server/Dockerfile .` here.
+
+### Mobile app
+
+With Xcode:
+
+```sh
+pnpm nx run-ios mobile         # builds it, and opens it in the simulator
+pnpm nx start mobile           # only the bundler, once it's installed
+pnpm nx run-many -t typecheck,test -p mobile
 ```
 
 The simulator shares the Mac's network, so `localhost:8080` works as a library's address there.
-`mobile/ios` is generated from `app.json`, so change that instead.
-
-CI runs these on every pull request:
-
-```sh
-cargo fmt --all --check
-cargo clippy --all-targets --locked -- -D warnings
-cargo test --locked
-```
+`apps/mobile/ios` is generated from `app.json`, so change that instead.
 
 ### Releases
 
-Every merge to main that changes more than documentation publishes a patch version as a prerelease,
+Every merge to main that changes the server or the website publishes a patch version as a prerelease,
 tagged `X.Y.Z` and `edge`. Put `skip-release` in the PR's title to skip that.
 
 For a stable release, run the **Release** workflow by hand and choose how far to bump the version. That

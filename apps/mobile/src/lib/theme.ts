@@ -1,6 +1,6 @@
 import { useColorScheme } from 'react-native';
 
-// The website's colors, from `web/style.css`.
+// The website's colors, from `apps/web/src/style.css`.
 const light = {
   page: '#f7f8f6',
   surface: '#e6e9e5',
