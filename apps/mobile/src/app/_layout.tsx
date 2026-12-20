@@ -13,12 +13,12 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { DrawerContent, OpenDrawerProvider } from '@/components/drawer';
 import { useCurrentLibrary } from '@/lib/libraries';
-import { queryClient } from '@/lib/queries';
+import { queryClient, refetchUnreachable } from '@/lib/queries';
 import { resumeTailnet } from '@/lib/tailnet';
 import { useColors } from '@/lib/theme';
 import { ZoomProvider } from '@/zoom/transition';
 
-resumeTailnet();
+resumeTailnet(refetchUnreachable);
 
 export default function Layout() {
   const colors = useColors();
