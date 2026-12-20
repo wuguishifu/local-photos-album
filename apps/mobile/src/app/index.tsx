@@ -22,6 +22,11 @@ export default function Home() {
           text="You need its address, and the username and password its owner gave you."
         >
           <Button title="Add library" onPress={() => router.push('/add')} />
+          <Button
+            kind="plain"
+            title="Settings"
+            onPress={() => router.push('/settings')}
+          />
         </Message>
       </>
     );

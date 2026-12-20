@@ -51,6 +51,19 @@ export function isPrivate(hostname: string): boolean {
 }
 
 /**
+ * Whether a host can only be on a tailnet: a Tailscale IP or a MagicDNS name. Names without dots are
+ * looked up there too.
+ */
+export function isOnTailnet(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (host.includes(':')) return host.startsWith('fd7a:115c:a1e0:');
+  const ip = host.match(/^100\.(\d+)\.\d+\.\d+$/);
+  if (ip) return Number(ip[1]) >= 64 && Number(ip[1]) < 128;
+  if (host === 'localhost') return false;
+  return !host.includes('.') || host.endsWith('.ts.net');
+}
+
+/**
  * The session in a `Set-Cookie` header, as `name=token`. The name is different for every server.
  * A proxy can add cookies of its own, and they all arrive as one string.
  */

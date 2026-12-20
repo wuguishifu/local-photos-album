@@ -1,6 +1,6 @@
 import { QueryClient, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 
-import { type Album, get, HttpError, type Page } from './api';
+import { type Album, get, HttpError, type Page, TailnetError } from './api';
 import type { Library } from './libraries';
 
 const PAGE = 200;
@@ -13,6 +13,7 @@ export const queryClient = new QueryClient({
       retry: (failures, error) =>
         failures < 1 &&
         error instanceof HttpError &&
+        !(error instanceof TailnetError) &&
         (error.status === 0 || error.status >= 500),
     },
   },

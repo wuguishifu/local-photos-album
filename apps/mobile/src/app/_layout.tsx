@@ -14,8 +14,11 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { DrawerContent, OpenDrawerProvider } from '@/components/drawer';
 import { useCurrentLibrary } from '@/lib/libraries';
 import { queryClient } from '@/lib/queries';
+import { resumeTailnet } from '@/lib/tailnet';
 import { useColors } from '@/lib/theme';
 import { ZoomProvider } from '@/zoom/transition';
+
+resumeTailnet();
 
 export default function Layout() {
   const colors = useColors();
@@ -79,6 +82,10 @@ export default function Layout() {
                   <Stack.Screen
                     name="edit/[library]"
                     options={{ title: 'Edit library', presentation: 'modal' }}
+                  />
+                  <Stack.Screen
+                    name="settings"
+                    options={{ title: 'Settings', presentation: 'modal' }}
                   />
                 </Stack>
               </ZoomProvider>

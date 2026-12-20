@@ -3,8 +3,9 @@ import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import type { TextInputInstance } from 'react-native';
 
+import { FormError } from '@/components/errors';
 import { Form } from '@/components/form';
-import { Button, ErrorText, Field } from '@/components/ui';
+import { Button, Field } from '@/components/ui';
 import { findServer, signIn } from '@/lib/api';
 import { addLibrary, getLibraries } from '@/lib/libraries';
 
@@ -89,7 +90,7 @@ export default function AddLibrary() {
         returnKeyType="go"
         onSubmitEditing={submit}
       />
-      <ErrorText>{error && error.message}</ErrorText>
+      <FormError error={error} />
       <Button title="Add library" busy={isPending} onPress={submit} />
     </Form>
   );

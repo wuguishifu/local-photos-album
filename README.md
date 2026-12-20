@@ -176,6 +176,16 @@ library's password again.
 It works with libraries on plain HTTP, but outside of home networks and Tailscale it only uses that
 if the address was typed with `http://` in front.
 
+### Tailscale
+
+Libraries on a tailnet don't need the Tailscale app. Sign in under Settings, and this app joins the
+tailnet as a device of its own, called `photo-albums`, using
+[expo-tsnet](https://github.com/wuguishifu/expo-tsnet). It needs iOS 17, and doesn't contact Tailscale
+until someone signs in.
+
+Tailscale addresses (`100.x.y.z`, `nas.example.ts.net`, and names without dots, like `nas`) are only
+reached this way, so they need that sign-in even if the Tailscale app is connected.
+
 ## Development
 
 This is an [Nx](https://nx.dev) workspace, with everything in `apps`:
@@ -223,6 +233,10 @@ pnpm nx run-many -t typecheck,test -p mobile
 
 The simulator shares the Mac's network, so `localhost:8080` works as a library's address there.
 `apps/mobile/ios` is generated from `app.json`, so change that instead.
+
+expo-tsnet only routes `fetch`. `apps/mobile/modules/tailnet-media` does the same for images and videos
+on iOS. To use another control server, such as Headscale, set `EXPO_PUBLIC_TAILNET_CONTROL_URL` when
+building.
 
 ### Releases
 

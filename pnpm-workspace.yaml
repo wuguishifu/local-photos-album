@@ -4,5 +4,9 @@ packages:
 allowBuilds:
   nx: true
 
+# Our own, so there's no need to wait before using a new version.
+minimumReleaseAgeExclude:
+  - '@wuguishifu/expo-tsnet'
+
 # React Native tooling expects a flat node_modules.
 nodeLinker: hoisted

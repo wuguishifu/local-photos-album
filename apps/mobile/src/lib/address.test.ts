@@ -3,6 +3,7 @@ import { test } from 'node:test';
 
 import {
   candidates,
+  isOnTailnet,
   isPrivate,
   isSafe,
   pageTitle,
@@ -91,4 +92,28 @@ test('titles are unescaped once', () => {
   assert.equal(pageTitle('<title>Bo &amp; family</title>'), 'Bo & family');
   assert.equal(pageTitle('<title>&amp;lt;</title>'), '&lt;');
   assert.equal(pageTitle('<p>no title</p>'), null);
+});
+
+test('hosts on a tailnet', () => {
+  for (const host of [
+    '100.64.0.1',
+    '100.127.255.1',
+    '[fd7a:115c:a1e0::1]',
+    'nas.tail1234.ts.net',
+    'NAS',
+  ]) {
+    assert.ok(isOnTailnet(host), host);
+  }
+  for (const host of [
+    '100.63.0.1',
+    '100.128.0.1',
+    '192.168.1.5',
+    '[fd00::1]',
+    'localhost',
+    'nas.local',
+    'photos.example.com',
+    'ts.net.example.com',
+  ]) {
+    assert.ok(!isOnTailnet(host), host);
+  }
 });

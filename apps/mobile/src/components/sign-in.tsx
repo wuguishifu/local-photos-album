@@ -6,8 +6,9 @@ import { signIn } from '@/lib/api';
 import { type Library, startSession } from '@/lib/libraries';
 import { useColors } from '@/lib/theme';
 
+import { FormError } from './errors';
 import { Form } from './form';
-import { Button, ErrorText, Field } from './ui';
+import { Button, Field } from './ui';
 
 /** What a library shows when its session has ended. */
 export function SignIn({ library }: { library: Library }) {
@@ -54,7 +55,7 @@ export function SignIn({ library }: { library: Library }) {
         returnKeyType="go"
         onSubmitEditing={submit}
       />
-      <ErrorText>{error && error.message}</ErrorText>
+      <FormError error={error} />
       <Button title="Sign in" busy={isPending} onPress={submit} />
     </Form>
   );

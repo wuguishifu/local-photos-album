@@ -57,7 +57,9 @@
           }
         }
       ],
-      "expo-font"
+      "expo-font",
+      "@wuguishifu/expo-tsnet",
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true,
