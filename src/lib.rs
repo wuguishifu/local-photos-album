@@ -7,6 +7,7 @@ pub mod config;
 pub mod db;
 pub mod health;
 pub mod library;
+pub mod limit;
 pub mod media;
 pub mod scan;
 pub mod server;

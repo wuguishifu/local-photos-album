@@ -76,9 +76,32 @@ docker exec family-photos photos user list
 
 Passwords are stored as salted bcrypt hashes.
 
-Over plain HTTP, anyone on the network between you and the NAS can read passwords and photos. That's
-usually fine at home. Before opening it to the internet, put it behind a reverse proxy with HTTPS
-that sets `X-Forwarded-Proto`.
+## Security
+
+This is meant for a home network or a VPN such as Tailscale. **Don't open it to the internet on its
+own**: a password would be all that protects your photos, with no second factor, and the app hasn't
+had an independent security review. If it has to be public, put a login proxy with two-factor
+authentication in front, such as Authelia or Authentik, and leave out anything you couldn't bear to
+have leak.
+
+- **Every account sees every album.** Use separate instances to keep things apart.
+- **Nothing is encrypted on disk.** `/data` has readable thumbnails of everything in the library, so
+  protect it and its backups as you would the originals.
+- **The port speaks plain HTTP**, which anyone on the network in between can read. For HTTPS, use a
+  reverse proxy that sets `X-Forwarded-Proto` and `X-Forwarded-For`, and let only the proxy reach the
+  port.
+
+After 10 failed sign-ins from an address, or 30 for a username, more are refused until 15 minutes
+after the first one. Whoever is already signed in isn't affected, and restarting the container lifts
+it. Failures are logged:
+
+```
+sign-in failed for "bo" from 192.168.1.20
+sign-in failed for an unknown user from 192.168.1.20
+```
+
+`docker logs -t` adds the time. The address comes from the proxy's `X-Forwarded-For`, so someone who
+can reach the port directly can make it up. The limit for each username still holds then.
 
 ## Albums
 

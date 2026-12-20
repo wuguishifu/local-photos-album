@@ -1,6 +1,9 @@
 //! Signing in and out, and keeping everyone else out.
 
-use axum::extract::{Request, State};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::time::Instant;
+
+use axum::extract::{ConnectInfo, Request, State};
 use axum::http::header::{COOKIE, SET_COOKIE};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::middleware::Next;
@@ -28,10 +31,30 @@ pub struct User(pub String);
 
 pub async fn login(
     State(app): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     Json(Login { username, password }): Json<Login>,
 ) -> Result<Response, ApiError> {
-    let credentials = app.db.call(move |c| users::credentials(c, &username)).await?;
+    let too_many = |message: String| ApiError(StatusCode::TOO_MANY_REQUESTS, message);
+    let address = client_address(&headers, peer.map(|Extension(ConnectInfo(peer))| peer.ip()));
+    let _place = app
+        .password_queue
+        .try_acquire()
+        .map_err(|_| too_many("Too many people are signing in. Try again in a moment.".into()))?;
+    let last = app
+        .limiter
+        .attempt(address, &username, Instant::now())
+        .map_err(|wait| {
+            let minutes = wait.as_secs().div_ceil(60);
+            let s = if minutes == 1 { "" } else { "s" };
+            too_many(format!(
+                "Too many failed sign-ins. Try again in {minutes} minute{s}."
+            ))
+        })?;
+
+    let name = username.clone();
+    let credentials = app.db.call(move |c| users::credentials(c, &name)).await?;
+    let known = credentials.is_some();
     let user_id = {
         let _turn = app.password_checks.acquire().await.expect("never closed");
         tokio::task::spawn_blocking(move || users::verify(credentials, &password))
@@ -39,14 +62,37 @@ pub async fn login(
             .expect("password check panicked")
     };
     let Some(user_id) = user_id else {
+        // Not what was typed if there's no such user: it may well be a password.
+        let who = if known {
+            format!("{username:?}")
+        } else {
+            "an unknown user".into()
+        };
+        eprintln!("sign-in failed for {who} from {address}");
+        if last {
+            eprintln!(
+                "too many failed sign-ins for {who} from {address}: refusing more for up to 15 minutes"
+            );
+        }
         return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
             "Wrong username or password",
         ));
     };
+    app.limiter.succeeded(address, &username);
     let token = app.db.call(move |c| users::start_session(c, user_id)).await?;
     let cookie = cookie(&app, &headers, &token, SESSION_SECONDS);
     Ok((StatusCode::NO_CONTENT, [(SET_COOKIE, cookie)]).into_response())
+}
+
+/// Who's asking: what the nearest proxy says, which is the last address in the header, or whoever
+/// connected if there's no proxy. Without one, the header can be made up.
+fn client_address(headers: &HeaderMap, peer: Option<IpAddr>) -> IpAddr {
+    let forwarded = headers.get_all("x-forwarded-for").iter().next_back();
+    forwarded
+        .and_then(|value| value.to_str().ok()?.rsplit(',').next()?.trim().parse().ok())
+        .or(peer)
+        .unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
 }
 
 pub async fn logout(State(app): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {

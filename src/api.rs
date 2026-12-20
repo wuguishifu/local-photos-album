@@ -9,6 +9,7 @@ use tokio::sync::Semaphore;
 
 use crate::config::Config;
 use crate::db::{self, Db};
+use crate::limit::Limiter;
 use crate::media::{Generated, Tools};
 use crate::scan::Scanner;
 use crate::users;
@@ -24,6 +25,10 @@ pub struct App {
     pub cookie: String,
     /// Password checks run one at a time, so guessing can't take up the whole CPU.
     pub password_checks: Semaphore,
+    /// How many can be running or waiting. More than this are turned away, so that a flood of them
+    /// can't make everyone else wait for minutes.
+    pub password_queue: Semaphore,
+    pub limiter: Limiter,
     pub tools: Tools,
     pub scanner: Scanner,
     pub website: Website,
@@ -46,6 +51,8 @@ impl App {
             db,
             cookie: format!("photos_{instance}"),
             password_checks: Semaphore::new(1),
+            password_queue: Semaphore::new(10),
+            limiter: Limiter::default(),
             tools,
             scanner: Scanner::default(),
             website,
