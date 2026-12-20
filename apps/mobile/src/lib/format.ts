@@ -3,11 +3,16 @@ export const plural = (count: number, word: string) =>
 
 export function duration(ms: number | null): string {
   if (ms === null) return 'Video';
-  const seconds = Math.max(1, Math.round(ms / 1000));
+  return clock(Math.max(1, Math.round(ms / 1000)));
+}
+
+/** A position in a video, like `1:05` or `1:02:03`. */
+export function clock(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds || 0));
   const parts = [
-    Math.floor(seconds / 3600),
-    Math.floor(seconds / 60) % 60,
-    seconds % 60,
+    Math.floor(whole / 3600),
+    Math.floor(whole / 60) % 60,
+    whole % 60,
   ];
   if (!parts[0]) parts.shift();
   return parts
