@@ -115,9 +115,11 @@ private final class TailnetVideoLoader: NSObject, AVAssetResourceLoaderDelegate,
       completionHandler(.cancel)
       return
     }
-    // A server that ignores the range sends everything, which is only right from the start.
+    // A server that ignores the range sends everything, which is only right if that's what was asked
+    // for. Without a data request, only the response's headers are used.
     let isPartial = response.statusCode == 206
-    guard isPartial || (response.statusCode == 200 && request.dataRequest?.requestedOffset ?? 0 == 0) else {
+    let wantsEverything = request.dataRequest.map { $0.requestedOffset == 0 && $0.requestsAllDataToEndOfResource } ?? true
+    guard isPartial || (response.statusCode == 200 && wantsEverything) else {
       requests[dataTask] = nil
       request.finishLoading(with: URLError(.badServerResponse))
       completionHandler(.cancel)
