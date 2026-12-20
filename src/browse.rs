@@ -59,6 +59,7 @@ pub struct Item {
     name: String,
     video: bool,
     taken_at: i64,
+    taken_local: Option<i64>,
     duration_ms: Option<i64>,
     thumb: bool,
     preview: bool,
@@ -224,7 +225,8 @@ pub async fn items(
 
 fn load_items(c: &Connection, album: i64, after: (i64, i64), limit: u32) -> rusqlite::Result<Vec<Item>> {
     c.prepare_cached(
-        "SELECT id, mtime_ms, name, is_video, taken_at, duration_ms, has_thumb, has_preview FROM items
+        "SELECT id, mtime_ms, name, is_video, taken_at, duration_ms, has_thumb, has_preview, taken_local
+         FROM items
          WHERE album_id = ?1 AND (taken_at, id) > (?2, ?3) ORDER BY taken_at, id LIMIT ?4",
     )?
     .query_map(params![album, after.0, after.1, limit], |row| {
@@ -237,6 +239,7 @@ fn load_items(c: &Connection, album: i64, after: (i64, i64), limit: u32) -> rusq
             duration_ms: row.get(5)?,
             thumb: row.get(6)?,
             preview: row.get(7)?,
+            taken_local: row.get(8)?,
         })
     })?
     .collect()

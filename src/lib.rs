@@ -11,6 +11,7 @@ pub mod media;
 pub mod scan;
 pub mod server;
 pub mod users;
+pub mod website;
 
 /// The released version, which the build gets from the release workflow. Anything else is 0.0.0.
 pub const VERSION: &str = match option_env!("PHOTOS_VERSION") {

@@ -180,6 +180,8 @@ fn read(path: &Path) -> io::Result<Folder> {
             }
         }
     }
+    // Ids settle the order of items from the same second, like those of a burst.
+    folder.files.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(folder)
 }
 
@@ -219,7 +221,7 @@ fn update_items(
         "INSERT INTO items (album_id, name, is_video, size, mtime_ms, taken_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )?;
     let mut update = c.prepare_cached(
-        "UPDATE items SET size = ?2, mtime_ms = ?3, taken_at = ?4, duration_ms = NULL,
+        "UPDATE items SET size = ?2, mtime_ms = ?3, taken_at = ?4, taken_local = NULL, duration_ms = NULL,
              has_thumb = 0, has_preview = 0, done = 0, error = NULL
          WHERE id = ?1",
     )?;

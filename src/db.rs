@@ -62,6 +62,10 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX items_in_order ON items (album_id, taken_at, id, has_thumb, mtime_ms);
     CREATE INDEX items_to_do ON items (id) WHERE done = 0;
 ",
+    "
+    -- What the clock said where it was taken, as if that were UTC, if the file knows.
+    ALTER TABLE items ADD COLUMN taken_local INTEGER;
+",
 ];
 
 /// A handle to the one connection, which everything takes turns with: a household's requests don't
