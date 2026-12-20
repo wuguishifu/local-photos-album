@@ -20,14 +20,19 @@ services:
     volumes:
       - /volume1/photos/family:/library:ro
       - ./family-data:/data
-      - /volume1/tools/ffmpeg/ffmpeg:/bin/ffmpeg:ro
-      - /volume1/tools/ffmpeg/ffprobe:/bin/ffprobe:ro
+      - media-tools:/bin:ro
+
+volumes:
+  media-tools:
+    external: true
 ```
 
-1. Create the data folder first (`mkdir family-data`), so that it belongs to you rather than root.
-2. Start it with `docker compose up -d`.
-3. [Create an account](#accounts).
-4. Open `http://<your NAS>:8080`, sign in and press **Scan**.
+1. Start [media-tools](https://github.com/wuguishifu/media-tools), which puts [FFmpeg](#ffmpeg) in the
+   `media-tools` volume.
+2. Create the data folder (`mkdir family-data`), so that it belongs to you rather than root.
+3. Start it with `docker compose up -d`.
+4. [Create an account](#accounts).
+5. Open `http://<your NAS>:8080`, sign in and press **Scan**.
 
 `latest` is the last stable release, and `edge` is the last merge to main. Until there's a stable
 release, use `edge`.
@@ -37,8 +42,15 @@ has its own accounts, and being signed in to one doesn't affect the others.
 
 ### FFmpeg
 
-FFmpeg isn't in the image. Mount `ffmpeg` and `ffprobe` at `/bin`, either as two files as above or as
-a folder that holds both. They have to be:
+FFmpeg isn't in the image. It comes from a volume or folder mounted at `/bin` that holds `ffmpeg` and
+`ffprobe`. The example uses the volume that [media-tools](https://github.com/wuguishifu/media-tools)
+fills, which any number of instances can share. Mount all of it rather than the two files: a mounted
+file stays the old one after an update replaces it.
+
+If a scan says it can't run FFmpeg, check that media-tools is running, then scan again.
+
+To use other builds, mount the folder they're in instead, such as `/volume1/tools/ffmpeg:/bin:ro`.
+They have to be:
 
 - **Static builds** for the NAS's CPU. The image has no shared libraries beyond the C and C++ ones, so
   the ones from a package manager won't start.
