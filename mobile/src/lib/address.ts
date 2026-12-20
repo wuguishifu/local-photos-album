@@ -1,0 +1,59 @@
+/** Where to look for a server, given what was typed. Best first. */
+export function candidates(typed: string): URL[] {
+  const address = typed.trim();
+  const schemes = /^https?:\/\//i.test(address)
+    ? ['']
+    : ['https://', 'http://'];
+  return schemes.flatMap((scheme) => {
+    try {
+      const url = new URL(scheme + address);
+      return url.hostname ? [url] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/**
+ * Whether a host is on a home network or a VPN, where plain HTTP is normal. Anywhere else it's only
+ * used if it was asked for, so that a password is never sent in the clear by surprise.
+ */
+export function isPrivate(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (host.includes(':')) return /^(::1$|f[cd]|fe[89ab])/.test(host);
+  const ip = host.match(/^(\d+)\.(\d+)\.\d+\.\d+$/);
+  if (ip) {
+    const [a, b] = [Number(ip[1]), Number(ip[2])];
+    return (
+      a === 10 ||
+      a === 127 ||
+      (a === 192 && b === 168) ||
+      (a === 172 && b >= 16 && b < 32) ||
+      (a === 169 && b === 254) ||
+      // Tailscale
+      (a === 100 && b >= 64 && b < 128)
+    );
+  }
+  return (
+    !host.includes('.') ||
+    /\.(local|lan|internal|home\.arpa|ts\.net)$/.test(host)
+  );
+}
+
+/**
+ * The session in a `Set-Cookie` header, as `name=token`. The name is different for every server.
+ * A proxy can add cookies of its own, and they all arrive as one string.
+ */
+export function sessionCookie(header: string | null): string | null {
+  return header?.match(/\bphotos_[0-9a-f]+=[^;,\s]+/)?.[0] ?? null;
+}
+
+/** The title of the server's web page, which is what its owner calls the library. */
+export function pageTitle(html: string): string | null {
+  const title = html.match(/<title>([^<]*)<\/title>/)?.[1].trim();
+  if (!title) return null;
+  return title
+    .replaceAll('&lt;', '<')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&amp;', '&');
+}

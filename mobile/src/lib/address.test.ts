@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { candidates, isPrivate, pageTitle, sessionCookie } from './address.ts';
+
+const origins = (typed: string) => candidates(typed).map((url) => url.origin);
+
+test('an address without a scheme is tried over https first', () => {
+  assert.deepEqual(origins(' nas.local:8080 '), [
+    'https://nas.local:8080',
+    'http://nas.local:8080',
+  ]);
+  assert.deepEqual(origins('192.168.1.5:8080/albums/3'), [
+    'https://192.168.1.5:8080',
+    'http://192.168.1.5:8080',
+  ]);
+});
+
+test('a scheme that was typed is kept', () => {
+  assert.deepEqual(origins('http://nas:8080/'), ['http://nas:8080']);
+  assert.deepEqual(origins('HTTPS://photos.example.com'), [
+    'https://photos.example.com',
+  ]);
+});
+
+test('nonsense has no candidates', () => {
+  assert.deepEqual(origins(''), []);
+  assert.deepEqual(origins('my photos'), []);
+});
+
+test('private hosts', () => {
+  for (const host of [
+    'nas',
+    'nas.local',
+    'nas.tail1234.ts.net',
+    '10.0.0.2',
+    '172.16.0.1',
+    '192.168.1.5',
+    '100.100.1.1',
+    '127.0.0.1',
+    '[::1]',
+    '[fd7a:115c::1]',
+  ]) {
+    assert.equal(isPrivate(host), true, host);
+  }
+  for (const host of [
+    'photos.example.com',
+    '8.8.8.8',
+    '172.32.0.1',
+    '100.128.0.1',
+    '[2606:4700::1]',
+    'local.example.com',
+  ]) {
+    assert.equal(isPrivate(host), false, host);
+  }
+});
+
+test('the session is found among other cookies', () => {
+  assert.equal(
+    sessionCookie('photos_bbd790a8=50aa; Path=/; HttpOnly; Max-Age=2592000'),
+    'photos_bbd790a8=50aa',
+  );
+  assert.equal(
+    sessionCookie(
+      'proxy=1; Expires=Thu, 01 Jan 2026 00:00:00 GMT, photos_0a=ff, b=2',
+    ),
+    'photos_0a=ff',
+  );
+  assert.equal(sessionCookie('photos_bbd790a8=; Max-Age=0'), null);
+  assert.equal(sessionCookie(null), null);
+});
+
+test('titles are unescaped once', () => {
+  assert.equal(pageTitle('<title>Bo &amp; family</title>'), 'Bo & family');
+  assert.equal(pageTitle('<title>&amp;lt;</title>'), '&lt;');
+  assert.equal(pageTitle('<p>no title</p>'), null);
+});
