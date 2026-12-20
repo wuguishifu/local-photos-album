@@ -5,5 +5,6 @@
 target/
 data/
 library/
+mobile/
 *.md
 .DS_Store

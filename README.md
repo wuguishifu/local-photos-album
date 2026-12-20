@@ -163,6 +163,19 @@ The defaults are the image's.
 together, so back up or delete the folder as a whole. Deleting it loses the accounts; everything else
 comes back with a scan.
 
+## Mobile app
+
+`mobile` has an app for iOS, and eventually Android, for looking at the albums. It can't change or
+scan anything. Unlike the website, it isn't tied to one instance: add as many libraries as you like,
+each with its own address, name and account, and switch between them in the sidebar.
+
+It's signed in to each library separately. Passwords aren't stored, only the session each server
+hands out, in the iOS Keychain. After 30 days, or when the password changes, it asks for that
+library's password again.
+
+It works with libraries on plain HTTP, but outside of home networks and Tailscale it only uses that
+if the address was typed with `http://` in front.
+
 ## Development
 
 It's one Rust program, in `src`, with the website in `web` built in. With FFmpeg in `PATH`:
@@ -173,6 +186,19 @@ export PHOTOS_FFMPEG=$(which ffmpeg) PHOTOS_FFPROBE=$(which ffprobe)
 cargo run -- user add me
 cargo run
 ```
+
+The mobile app is a separate [Expo](https://expo.dev) project. With Xcode and pnpm:
+
+```sh
+cd mobile
+pnpm install
+pnpm ios         # builds it, and opens it in the simulator
+pnpm typecheck
+pnpm test
+```
+
+The simulator shares the Mac's network, so `localhost:8080` works as a library's address there.
+`mobile/ios` is generated from `app.json`, so change that instead.
 
 CI runs these on every pull request:
 
