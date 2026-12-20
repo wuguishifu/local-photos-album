@@ -15,6 +15,7 @@ import { DrawerContent, OpenDrawerProvider } from '@/components/drawer';
 import { useCurrentLibrary } from '@/lib/libraries';
 import { queryClient } from '@/lib/queries';
 import { useColors } from '@/lib/theme';
+import { ZoomProvider } from '@/zoom/transition';
 
 export default function Layout() {
   const colors = useColors();
@@ -54,28 +55,33 @@ export default function Layout() {
             )}
           >
             <OpenDrawerProvider value={openDrawer}>
-              <Stack screenOptions={{ headerBackButtonDisplayMode: 'minimal' }}>
-                <Stack.Screen name="index" />
-                <Stack.Screen name="[library]/albums/[album]" />
-                <Stack.Screen
-                  name="[library]/view"
-                  options={{
-                    headerShown: false,
-                    animation: 'fade',
-                    // Swiping sideways goes through the album, and pulling down closes it.
-                    gestureEnabled: false,
-                    contentStyle: { backgroundColor: '#000' },
-                  }}
-                />
-                <Stack.Screen
-                  name="add"
-                  options={{ title: 'Add library', presentation: 'modal' }}
-                />
-                <Stack.Screen
-                  name="edit/[library]"
-                  options={{ title: 'Edit library', presentation: 'modal' }}
-                />
-              </Stack>
+              <ZoomProvider>
+                <Stack
+                  screenOptions={{ headerBackButtonDisplayMode: 'minimal' }}
+                >
+                  <Stack.Screen name="index" />
+                  <Stack.Screen name="[library]/albums/[album]" />
+                  <Stack.Screen
+                    name="[library]/view"
+                    options={{
+                      // It opens and closes itself, over the album.
+                      presentation: 'transparentModal',
+                      animation: 'none',
+                      headerShown: false,
+                      gestureEnabled: false,
+                      contentStyle: { backgroundColor: 'transparent' },
+                    }}
+                  />
+                  <Stack.Screen
+                    name="add"
+                    options={{ title: 'Add library', presentation: 'modal' }}
+                  />
+                  <Stack.Screen
+                    name="edit/[library]"
+                    options={{ title: 'Edit library', presentation: 'modal' }}
+                  />
+                </Stack>
+              </ZoomProvider>
             </OpenDrawerProvider>
           </Drawer>
         </ThemeProvider>

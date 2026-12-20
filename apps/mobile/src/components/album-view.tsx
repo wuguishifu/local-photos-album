@@ -1,9 +1,9 @@
 // An album: the albums in it, and then its photos and videos.
 
-import { FlashList } from '@shopify/flash-list';
+import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { Image } from 'expo-image';
-import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { Stack, useRouter } from 'expo-router';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -13,19 +13,26 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { useAnimatedRef } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { type AlbumCard, HttpError, type Item, media } from '@/lib/api';
-import { chunk, duration, plural } from '@/lib/format';
+import { chunk, plural } from '@/lib/format';
 import { type Library, useSession } from '@/lib/libraries';
 import { useAlbum, useItems } from '@/lib/queries';
+import { useStatusBarOptions } from '@/lib/status-bar';
 import { useColors } from '@/lib/theme';
+import { useFollowViewer } from '@/zoom/tiles';
+import { useFinishLanding, useZoomScroll } from '@/zoom/transition';
 
+import { ItemTile } from './item-tile';
 import { SignIn } from './sign-in';
 import { Button, Icon, Message } from './ui';
 
 const GUTTER = 16;
 const GAP = 2;
+/** The height of the navigator's header, without the status bar. */
+const HEADER = 54;
 
 type Row =
   | { kind: 'albums'; key: string; cards: AlbumCard[] }
@@ -35,8 +42,17 @@ type Props = { library: Library; albumId: number | null };
 
 export function AlbumView(props: Props) {
   const session = useSession(props.library.id);
-  if (!session) return <SignIn library={props.library} />;
-  return <Contents {...props} session={session} />;
+  const statusBar = useStatusBarOptions();
+  return (
+    <>
+      <Stack.Screen options={statusBar} />
+      {session ? (
+        <Contents {...props} session={session} />
+      ) : (
+        <SignIn library={props.library} />
+      )}
+    </>
+  );
 }
 
 function Contents({ library, albumId, session }: Props & { session: string }) {
@@ -76,6 +92,27 @@ function Contents({ library, albumId, session }: Props & { session: string }) {
       })),
     ];
   }, [album.data, items.data, albumColumns, itemColumns]);
+
+  const list = useRef<FlashListRef<Row>>(null);
+  const scroller = useAnimatedRef<any>();
+  useZoomScroll(scroller);
+  // The list only exists once there's an album to show.
+  const loaded = !!album.data;
+  useEffect(() => {
+    if (loaded) scroller(list.current?.getNativeScrollRef());
+  }, [loaded, scroller]);
+  const finishLanding = useFinishLanding();
+  useFollowViewer(
+    (id) => {
+      const index = rows.findIndex(
+        (row) =>
+          row.kind === 'items' && row.items.some((item) => `${item.id}` === id),
+      );
+      if (index < 0) return;
+      list.current?.scrollToIndex({ index, viewPosition: 0.5 });
+    },
+    { top: insets.top + HEADER, bottom: insets.bottom },
+  );
 
   const refresh = async () => {
     setRefreshing(true);
@@ -164,57 +201,14 @@ function Contents({ library, albumId, session }: Props & { session: string }) {
     ) : (
       <View style={styles.items}>
         {row.items.map((item) => (
-          <Pressable
+          <ItemTile
             key={item.id}
-            accessibilityRole="imagebutton"
-            accessibilityLabel={item.video ? `${item.name}, video` : item.name}
-            style={({ pressed }) => [
-              styles.item,
-              { width: cell, height: cell, backgroundColor: colors.surface },
-              pressed && styles.pressed,
-            ]}
-            onPress={() =>
-              router.push({
-                pathname: '/[library]/view',
-                params: {
-                  library: library.id,
-                  album: album.data.id,
-                  item: item.id,
-                },
-              })
-            }
-          >
-            {item.thumb ? (
-              <Image
-                source={media(library, session, item, 'thumb')}
-                style={StyleSheet.absoluteFill}
-                recyclingKey={`${item.id}`}
-                transition={150}
-              />
-            ) : (
-              <>
-                <Icon
-                  name={item.video ? 'play' : 'picture'}
-                  size={28}
-                  color={colors.soft}
-                />
-                <Text
-                  numberOfLines={1}
-                  style={[styles.itemName, { color: colors.soft }]}
-                >
-                  {item.name}
-                </Text>
-              </>
-            )}
-            {item.video && (
-              <View style={styles.badge}>
-                <Icon name="play" size={10} color="#fff" />
-                <Text style={styles.badgeText}>
-                  {duration(item.duration_ms)}
-                </Text>
-              </View>
-            )}
-          </Pressable>
+            item={item}
+            library={library}
+            session={session}
+            album={album.data.id}
+            size={cell}
+          />
         ))}
       </View>
     );
@@ -222,7 +216,9 @@ function Contents({ library, albumId, session }: Props & { session: string }) {
   const empty = !album.data.albums.length && !album.data.items;
   return (
     <FlashList
+      ref={list}
       data={rows}
+      onScrollBeginDrag={finishLanding}
       renderItem={renderRow}
       keyExtractor={(row) => row.key}
       getItemType={(row) => row.kind}
@@ -287,30 +283,5 @@ const styles = StyleSheet.create({
   albumName: { fontSize: 16, fontWeight: '600' },
   albumCounts: { marginTop: 1, fontSize: 14 },
   items: { flexDirection: 'row', gap: GAP, paddingBottom: GAP },
-  item: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  itemName: {
-    position: 'absolute',
-    left: 8,
-    right: 8,
-    bottom: 6,
-    fontSize: 12,
-  },
-  badge: {
-    position: 'absolute',
-    top: 6,
-    right: 6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingVertical: 3,
-    paddingHorizontal: 7,
-    borderRadius: 99,
-    backgroundColor: 'rgba(0, 0, 0, 0.62)',
-  },
-  badgeText: { color: '#fff', fontSize: 12, fontVariant: ['tabular-nums'] },
   more: { padding: 24 },
 });
