@@ -299,6 +299,8 @@ pub(crate) mod tests {
             include_bytes!("../tests/fixtures/rotated.heic"),
         )
         .unwrap();
+        let untiled = include_bytes!("../tests/fixtures/rotated-untiled.heic");
+        std::fs::write(album.join("small.heic"), untiled).unwrap();
         std::fs::write(album.join("broken.jpg"), "not a photo").unwrap();
 
         let bob = client.app.config.library.join("friends/bob");
@@ -409,8 +411,8 @@ pub(crate) mod tests {
     async fn generates_what_the_library_needs() {
         let Some(client) = library() else { return };
         let status = scan(&client).await;
-        assert_eq!(status["added"], 9, "{status}");
-        assert_eq!(status["processed"], 9, "{status}");
+        assert_eq!(status["added"], 10, "{status}");
+        assert_eq!(status["processed"], 10, "{status}");
         assert_eq!(status["failed"], 1, "only broken.jpg: {status}");
         assert_eq!(status["error"], Value::Null);
 
@@ -421,7 +423,7 @@ pub(crate) mod tests {
             [false, false, true],
             [true, true, true],
         ];
-        for name in ["100%03d it's.jpg", "mislabeled.png", "phone.HEIC"] {
+        for name in ["100%03d it's.jpg", "mislabeled.png", "phone.HEIC", "small.heic"] {
             let id = id(&client, name);
             assert_eq!(size(&client, &generated.thumb(id)), "mjpeg,400,400", "{name}");
             assert_eq!(quarters(&client, &generated.thumb(id)), upright, "{name}");

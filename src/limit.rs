@@ -48,11 +48,12 @@ impl Limiter {
         let mut last = false;
         for (key, limit) in keys {
             if failures.len() >= MAX_KEPT && !failures.contains_key(&key) {
-                let oldest = failures
+                // The fewest failures first, or a flood of new names would reset a real one's count.
+                let least = failures
                     .iter()
-                    .min_by_key(|(_, entry)| entry.since)
-                    .map(|(key, _)| *key);
-                oldest.map(|key| failures.remove(&key));
+                    .min_by_key(|(_, entry)| (entry.count, entry.since));
+                let least = least.map(|(key, _)| *key);
+                least.map(|key| failures.remove(&key));
             }
             let entry = failures.entry(key).or_insert(Failures { count: 0, since: now });
             entry.count += 1;
@@ -61,10 +62,17 @@ impl Limiter {
         Ok(last)
     }
 
+    /// Takes back the attempt, and forgets the username's failures. The address's earlier ones
+    /// stay: someone with an account could otherwise guess at the others' between signing in.
     pub fn succeeded(&self, address: IpAddr, username: &str) {
         let mut failures = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
-        for (key, _) in self.keys(address, username) {
-            failures.remove(&key);
+        let [(address, _), (username, _)] = self.keys(address, username);
+        failures.remove(&username);
+        if let Some(entry) = failures.get_mut(&address) {
+            entry.count -= 1;
+            if entry.count == 0 {
+                failures.remove(&address);
+            }
         }
     }
 
@@ -130,6 +138,34 @@ mod tests {
             assert!(limiter.attempt(address(1), "bo", start).is_ok());
             limiter.succeeded(address(1), "bo");
         }
+    }
+
+    #[test]
+    fn signing_in_does_not_excuse_failures_for_others() {
+        let (limiter, start) = (Limiter::default(), Instant::now());
+        for i in 1..PER_ADDRESS {
+            assert_eq!(limiter.attempt(address(1), &format!("user{i}"), start), Ok(false));
+            assert!(limiter.attempt(address(1), "al", start).is_ok());
+            limiter.succeeded(address(1), "al");
+        }
+        assert_eq!(limiter.attempt(address(1), "bo", start), Ok(true));
+        assert!(limiter.attempt(address(1), "al", start).is_err());
+    }
+
+    #[test]
+    fn keeps_count_through_a_flood() {
+        let (limiter, start) = (Limiter::default(), Instant::now());
+        for i in 0..PER_USERNAME {
+            assert!(limiter.attempt(address(i), "bo", start).is_ok());
+        }
+        for i in 0..MAX_KEPT as u32 / 2 + 100 {
+            assert!(
+                limiter
+                    .attempt(address(1000 + i), &format!("user{i}"), start)
+                    .is_ok()
+            );
+        }
+        assert!(limiter.attempt(address(999), "bo", start).is_err());
     }
 
     #[test]

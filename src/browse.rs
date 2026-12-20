@@ -215,15 +215,31 @@ pub async fn items(
             .ok_or(ApiError::new(StatusCode::BAD_REQUEST, "bad value for after"))?,
     };
     let limit = limit.unwrap_or(100).clamp(1, MAX_PAGE);
-    let items = app.db.call(move |c| load_items(c, id, after, limit)).await?;
-    let next = (items.len() == limit as usize)
-        .then(|| items.last())
-        .flatten()
+    // One more than asked for, to know whether there's a next page.
+    let items = app.db.call(move |c| load_items(c, id, after, limit + 1)).await?;
+    let mut items = items.ok_or_else(ApiError::not_found)?;
+    let more = items.len() > limit as usize;
+    items.truncate(limit as usize);
+    let next = items
+        .last()
+        .filter(|_| more)
         .map(|last| format!("{}_{}", last.taken_at, last.id));
     Ok(Json(Page { items, next }))
 }
 
-fn load_items(c: &Connection, album: i64, after: (i64, i64), limit: u32) -> rusqlite::Result<Vec<Item>> {
+/// `None` if there's no such album.
+fn load_items(
+    c: &Connection,
+    album: i64,
+    after: (i64, i64),
+    limit: u32,
+) -> rusqlite::Result<Option<Vec<Item>>> {
+    if !c
+        .prepare_cached("SELECT 1 FROM albums WHERE id = ?1")?
+        .exists([album])?
+    {
+        return Ok(None);
+    }
     c.prepare_cached(
         "SELECT id, mtime_ms, name, is_video, taken_at, duration_ms, has_thumb, has_preview, taken_local
          FROM items
@@ -242,7 +258,8 @@ fn load_items(c: &Connection, album: i64, after: (i64, i64), limit: u32) -> rusq
             taken_local: row.get(8)?,
         })
     })?
-    .collect()
+    .collect::<rusqlite::Result<_>>()
+    .map(Some)
 }
 
 #[derive(Deserialize)]
@@ -425,6 +442,15 @@ mod tests {
         unique.sort();
         unique.dedup();
         assert_eq!((seen.len(), unique.len()), (25, 25));
+        let full = get(&client, &format!("/api/albums/{id}/items?limit=25")).await;
+        assert_eq!(
+            (full["items"].as_array().unwrap().len(), &full["next"]),
+            (25, &Value::Null)
+        );
+        assert_eq!(
+            client.call(Method::GET, "/api/albums/999/items").await.0,
+            StatusCode::NOT_FOUND
+        );
         let bad = format!("/api/albums/{id}/items?after=x");
         assert_eq!(client.call(Method::GET, &bad).await.0, StatusCode::BAD_REQUEST);
     }
