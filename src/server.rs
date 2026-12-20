@@ -1,5 +1,6 @@
 //! The HTTP server.
 
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use axum::routing::{get, post};
@@ -52,8 +53,9 @@ pub async fn serve(config: Config) -> Result<(), String> {
     eprintln!("photos {} listening on {}", crate::VERSION, config.bind);
 
     tokio::spawn(scan::resume(app.clone()));
+    let service = router(app).into_make_service_with_connect_info::<SocketAddr>();
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let server = axum::serve(listener, router(app)).with_graceful_shutdown(async {
+    let server = axum::serve(listener, service).with_graceful_shutdown(async {
         let _ = stopped.await;
     });
     let mut server = std::pin::pin!(server.into_future());
@@ -222,6 +224,36 @@ pub(crate) mod tests {
                 .to_str()
                 .unwrap()
                 .contains("; Secure")
+        );
+    }
+
+    #[tokio::test]
+    async fn limits_failed_sign_ins() {
+        let client = Client::new();
+        let attempt = async |password: &str, forwarded: &str| {
+            let (request, body) = login(password);
+            client
+                .send(request.header("x-forwarded-for", forwarded), &body)
+                .await
+                .status()
+        };
+        for _ in 0..10 {
+            assert_eq!(attempt("wrong horse", "10.0.0.1").await, StatusCode::UNAUTHORIZED);
+        }
+        assert_eq!(
+            attempt("correct horse", "10.0.0.1").await,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        // Only the address the proxy added counts, not what the client claimed before it.
+        assert_eq!(
+            attempt("correct horse", "1.2.3.4, 10.0.0.1").await,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        assert_eq!(attempt("correct horse", "10.0.0.2").await, StatusCode::NO_CONTENT);
+        assert_eq!(
+            client.call(Method::GET, "/api/session").await.0,
+            StatusCode::OK,
+            "sessions go on"
         );
     }
 }
