@@ -1,0 +1,82 @@
+# Run by .github/workflows/build-mobile.yml when a merge to main affects this app, or by hand with
+# `eas workflow:run .eas/workflows/build.yml`. There's no `on`, so EAS never starts it itself.
+#
+# Ships the merge as an OTA update when a store build with the same native fingerprint already
+# exists, and otherwise makes a new build and submits it to TestFlight.
+name: Build
+
+# Only build jobs take these from their eas.json profile, so match the profile's for the rest. The
+# image defaults are too old for this repo (older pnpm can't read the pnpm 12 lockfile).
+defaults:
+  image: latest
+  tools:
+    node: 24.21.0
+    pnpm: 12.8.1
+
+jobs:
+  fingerprint:
+    name: Fingerprint
+    type: fingerprint
+
+  get_ios_build:
+    name: Find iOS build
+    needs: [fingerprint]
+    type: get-build
+    params:
+      platform: ios
+      profile: production
+      fingerprint_hash: ${{ needs.fingerprint.outputs.ios_fingerprint_hash }}
+
+  build_ios:
+    name: Build iOS
+    needs: [get_ios_build]
+    if: ${{ !needs.get_ios_build.outputs.build_id }}
+    type: build
+    params:
+      platform: ios
+      profile: production
+
+  # Testers get it from TestFlight once App Store Connect has processed it.
+  submit_ios:
+    name: Submit to TestFlight
+    needs: [build_ios]
+    type: submit
+    params:
+      build_id: ${{ needs.build_ios.outputs.build_id }}
+      profile: production
+
+  update_ios:
+    name: Publish iOS update
+    needs: [get_ios_build]
+    if: ${{ needs.get_ios_build.outputs.build_id }}
+    type: update
+    params:
+      platform: ios
+      # Matches the build profile's channel in eas.json
+      channel: production
+
+  # build-mobile.yml doesn't wait for this workflow, so this is the only signal that a release
+  # failed. `after` runs it whatever the other jobs did (`needs` would skip it). It sends through
+  # sapphire-web, with its API_TOKEN as SAPPHIRE_WEB_API_TOKEN (secret, production environment).
+  notify_failure:
+    name: Notify about failed release
+    after: [fingerprint, get_ios_build, build_ios, submit_ios, update_ios]
+    if: ${{ after.fingerprint.status == 'failure' || after.get_ios_build.status == 'failure' || after.build_ios.status == 'failure' || after.submit_ios.status == 'failure' || after.update_ios.status == 'failure' }}
+    environment: production
+    steps:
+      - name: Send notification
+        run: |
+          curl --fail-with-body --silent --show-error --retry 2 \
+            -X POST https://wuguishifu.dev/api/notifications \
+            -H "Authorization: Bearer $SAPPHIRE_WEB_API_TOKEN" \
+            -H 'Content-Type: application/json' \
+            -d @- <<'JSON' || echo "Couldn't send the failure notification"
+          {
+            "channel": "general",
+            "title": "Photo Albums release failed",
+            "body": "Tap to open the workflow run on EAS.",
+            "url": "${{ workflow.url }}",
+            "ttlSeconds": 86400,
+            "idempotencyKey": "photos-release-failed-${{ workflow.id }}"
+          }
+          JSON

@@ -7,7 +7,13 @@
     "icon": "./assets/icon.png",
     "scheme": "wuguishifu-photos",
     "userInterfaceStyle": "automatic",
-    "platforms": ["ios", "android"],
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "platforms": [
+      "ios",
+      "android"
+    ],
     "ios": {
       "bundleIdentifier": "dev.wuguishifu.photos",
       "supportsTablet": true,
@@ -64,6 +70,20 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "1c173c6a-6a66-4484-ad21-7b3fb4338ec9"
+      }
+    },
+    "owner": "wuguishifu",
+    "updates": {
+      "url": "https://u.expo.dev/1c173c6a-6a66-4484-ad21-7b3fb4338ec9"
     }
   }
 }
