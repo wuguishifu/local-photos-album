@@ -49,10 +49,16 @@ const DOUBLE_TAP = 2.5;
 const OPEN_WAIT_MS = 150;
 
 /**
- * The shape of every photo and video that's been opened. The server doesn't say, so it's only known
- * once one has loaded, and remembering it lets it open in the right shape the next time.
+ * The shape of every photo and video that's been shown. The server doesn't say, so it's only known
+ * once something of it has loaded, and remembering it lets it open in the right shape the next time.
+ * A thumbnail has the item's shape, but only `exact` once the item itself has loaded: one made by an
+ * older server is a square crop.
  */
-const shapes = new Map<string, Size>();
+const shapes = new Map<string, Size & { exact: boolean }>();
+
+/** Whether two sizes have the same shape, give or take a thumbnail's rounding. */
+const sameShape = (a: Size, b: Size) =>
+  Math.abs((a.width / a.height) * (b.height / b.width) - 1) < 0.01;
 
 export default function ViewScreen() {
   const params = useLocalSearchParams<{
@@ -119,9 +125,14 @@ function Viewer({ library, session, album, first }: ViewerProps) {
   // Only counts up, to draw again when a shape is added.
   const [, setShapesSeen] = useState(0);
   const shapeKey = (item: Item) => `${library.id}/${item.id}/${item.version}`;
-  const learnShape = (item: Item, { width, height }: Size) => {
-    if (!width || !height || shapes.has(shapeKey(item))) return;
-    shapes.set(shapeKey(item), { width, height });
+  const learnShape = (item: Item, { width, height }: Size, exact: boolean) => {
+    const known = shapes.get(shapeKey(item));
+    if (!width || !height || known?.exact) return;
+    if (known && (!exact || sameShape(known, { width, height }))) {
+      if (exact) known.exact = true;
+      return;
+    }
+    shapes.set(shapeKey(item), { width, height, exact });
     setShapesSeen((seen) => seen + 1);
   };
   // The video player has buttons in its corners, which would be under the bar's. As much is left out
@@ -268,7 +279,8 @@ function Viewer({ library, session, album, first }: ViewerProps) {
                   width,
                   height,
                   fitted: fitted(item),
-                  onShape: (shape: Size) => learnShape(item, shape),
+                  onShape: (shape: Size, exact: boolean) =>
+                    learnShape(item, shape, exact),
                   onShown: i === index ? startOpening : undefined,
                 };
                 return item.video ? (
@@ -310,7 +322,8 @@ type PageProps = {
   height: number;
   /** Its size on screen, or a square until its shape is known. */
   fitted: Size;
-  onShape: (shape: Size) => void;
+  /** Its shape, from its thumbnail or, `exact`, from the item itself. */
+  onShape: (shape: Size, exact: boolean) => void;
   /** When there's something of it on screen. */
   onShown?: () => void;
 };
@@ -403,6 +416,7 @@ function PhotoPage({
                 source={media(library, session, item, 'thumb')}
                 style={StyleSheet.absoluteFill}
                 cachePolicy="memory-disk"
+                onLoad={({ source }) => onShape(source, false)}
                 onDisplay={onShown}
               />
             )}
@@ -416,7 +430,7 @@ function PhotoPage({
                 allowDownscaling={!zoomed}
                 onLoad={({ source }) => {
                   setState('shown');
-                  onShape(source);
+                  onShape(source, true);
                 }}
                 onError={() => setState('failed')}
               />
@@ -452,15 +466,14 @@ function VideoPage({
       }}
     >
       {item.thumb && (
-        // The middle of the video, so as wide or as high as it is.
         <View style={[styles.over, styles.center]}>
           <Image
             source={media(library, session, item, 'thumb')}
-            style={{
-              width: Math.min(props.fitted.width, props.fitted.height),
-              aspectRatio: 1,
-            }}
+            style={props.fitted}
+            // An older server's is the middle of the video, which then stays in the middle.
+            contentFit="contain"
             cachePolicy="memory-disk"
+            onLoad={({ source }) => props.onShape(source, false)}
             onDisplay={onShown}
           />
         </View>
@@ -484,7 +497,7 @@ function Video({
   /** Not while it closes, when they'd shrink along with it. */
   controls: boolean;
   source: ReturnType<typeof media>;
-  onShape: (shape: Size) => void;
+  onShape: (shape: Size, exact: boolean) => void;
 }) {
   const player = useVideoPlayer(source, (player) => player.play());
   const [playing, setPlaying] = useState(false);
@@ -498,7 +511,7 @@ function Video({
     const [frame] = await player
       .generateThumbnailsAsync(0, size)
       .catch(() => []);
-    if (frame) onShape(frame);
+    if (frame) onShape(frame, true);
   });
   if (status === 'error') {
     return (

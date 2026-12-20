@@ -3,10 +3,11 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::Json;
+use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::StatusCode;
 use rusqlite::{OptionalExtension, params};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::task::{JoinSet, spawn_blocking};
 
 use crate::api::{ApiError, AppState};
@@ -17,6 +18,8 @@ use crate::library;
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Status {
     pub running: bool,
+    /// Whether it generates everything again, rather than only what's missing.
+    pub regenerate: bool,
     /// Items that were to be processed, which is only known once the library has been walked.
     pub total: Option<usize>,
     pub processed: usize,
@@ -43,12 +46,13 @@ impl Scanner {
     }
 
     /// False if a scan is already running.
-    fn begin(&self) -> bool {
+    fn begin(&self, regenerate: bool) -> bool {
         self.update(|status| {
             let idle = !status.running;
             if idle {
                 *status = Status {
                     running: true,
+                    regenerate,
                     ..Status::default()
                 };
             }
@@ -57,12 +61,25 @@ impl Scanner {
     }
 }
 
-/// `POST /api/scan`
-pub async fn start(State(app): State<AppState>) -> Result<(StatusCode, Json<Status>), ApiError> {
-    if !app.scanner.begin() {
+#[derive(Debug, Default, Deserialize)]
+pub struct Start {
+    /// Generates the thumbnails and previews of everything again, for when how they're made has
+    /// changed, and reads the dates in the files again.
+    #[serde(default)]
+    regenerate: bool,
+}
+
+/// `POST /api/scan`, with a `Start` as JSON or nothing.
+pub async fn start(State(app): State<AppState>, body: Bytes) -> Result<(StatusCode, Json<Status>), ApiError> {
+    let Start { regenerate } = if body.is_empty() {
+        Start::default()
+    } else {
+        serde_json::from_slice(&body).map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "bad options"))?
+    };
+    if !app.scanner.begin(regenerate) {
         return Err(ApiError::new(StatusCode::CONFLICT, "A scan is already running"));
     }
-    tokio::spawn(run(app.clone(), true));
+    tokio::spawn(run(app.clone(), true, regenerate));
     Ok((StatusCode::ACCEPTED, Json(app.scanner.status())))
 }
 
@@ -84,14 +101,14 @@ pub async fn resume(app: AppState) {
             )
         })
         .await;
-    if matches!(unfinished, Ok(true)) && app.scanner.begin() {
+    if matches!(unfinished, Ok(true)) && app.scanner.begin(false) {
         eprintln!("finishing the last scan");
-        run(app, false).await;
+        run(app, false, false).await;
     }
 }
 
-async fn run(app: AppState, walk: bool) {
-    let result = scan(&app, walk).await;
+async fn run(app: AppState, walk: bool, regenerate: bool) {
+    let result = scan(&app, walk, regenerate).await;
     let status = app.scanner.update(|status| {
         status.running = false;
         status.finished_at = Some(now());
@@ -111,7 +128,7 @@ async fn run(app: AppState, walk: bool) {
     }
 }
 
-async fn scan(app: &AppState, walk: bool) -> Result<(), String> {
+async fn scan(app: &AppState, walk: bool, regenerate: bool) -> Result<(), String> {
     if walk {
         let walker = app.clone();
         let changes = spawn_blocking(move || {
@@ -130,6 +147,15 @@ async fn scan(app: &AppState, walk: bool) -> Result<(), String> {
             status.failed = changes.unreadable;
         });
     }
+    let describe = |error: rusqlite::Error| format!("database error: {error}");
+    if regenerate {
+        // What's there now stays until its replacement is ready. If the server stops, it carries on
+        // from where it was when it starts again.
+        app.db
+            .call(|c| c.execute("UPDATE items SET done = 0, error = NULL", []))
+            .await
+            .map_err(describe)?;
+    }
 
     let to_do = |is_video: bool| {
         app.db.call(move |c| {
@@ -140,7 +166,6 @@ async fn scan(app: &AppState, walk: bool) -> Result<(), String> {
             .collect::<rusqlite::Result<Vec<i64>>>()
         })
     };
-    let describe = |error: rusqlite::Error| format!("database error: {error}");
     let photos = to_do(false).await.map_err(describe)?;
     let videos = to_do(true).await.map_err(describe)?;
     app.scanner
@@ -228,10 +253,11 @@ async fn process(app: &AppState, id: i64) -> rusqlite::Result<bool> {
         .call(move |c| {
             let has_thumb = info.is_some();
             let info = info.unwrap_or_default();
-            // Nothing if the file was changed in the meantime.
+            // Nothing if the file was changed in the meantime. The version goes up with what was
+            // made, which may have replaced what was there.
             c.prepare_cached(
                 "UPDATE items SET taken_at = ifnull(?3, taken_at), taken_local = ?9, duration_ms = ?4, has_thumb = ?5,
-                     has_preview = ?6, done = ?7, error = ?8
+                     has_preview = ?6, done = ?7, error = ?8, version = version + 1
                  WHERE id = ?1 AND mtime_ms = ?2",
             )?
             .execute(params![
@@ -349,8 +375,18 @@ pub(crate) mod tests {
 
     /// Scans, and returns the status once that's finished.
     pub(crate) async fn scan(client: &Client) -> Value {
-        let (status, _) = client.call(Method::POST, "/api/scan").await;
-        assert_eq!(status, StatusCode::ACCEPTED);
+        start(client, "").await
+    }
+
+    /// Scans with options, and returns the status once that's finished.
+    async fn start(client: &Client, options: &str) -> Value {
+        let request = axum::http::Request::builder()
+            .method(Method::POST)
+            .uri("/api/scan")
+            .header(axum::http::header::COOKIE, &client.cookie)
+            .header("x-photos", "1");
+        let response = client.send(request, options).await;
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
         loop {
             let (_, status) = client.call(Method::GET, "/api/scan").await;
             if status["running"] == false {
@@ -360,7 +396,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn id(client: &Client, name: &str) -> i64 {
+    pub(crate) fn id(client: &Client, name: &str) -> i64 {
         client
             .app
             .db
@@ -423,10 +459,25 @@ pub(crate) mod tests {
             [false, false, true],
             [true, true, true],
         ];
-        for name in ["100%03d it's.jpg", "mislabeled.png", "phone.HEIC", "small.heic"] {
+        // In the photo's shape, with the shorter side as long as a grid cell needs.
+        // In the photo's shape, with the shorter side as long as a grid cell needs, and never larger
+        // than the photo.
+        for (name, expected) in [
+            ("100%03d it's.jpg", "mjpeg,400,534"),
+            ("mislabeled.png", "mjpeg,400,534"),
+            ("phone.HEIC", "mjpeg,400,534"),
+            ("small.heic", "mjpeg,300,400"),
+        ] {
             let id = id(&client, name);
-            assert_eq!(size(&client, &generated.thumb(id)), "mjpeg,400,400", "{name}");
+            assert_eq!(size(&client, &generated.thumb(id)), expected, "{name}");
             assert_eq!(quarters(&client, &generated.thumb(id)), upright, "{name}");
+        }
+        for (name, expected) in [("scan.tiff", "mjpeg,534,400"), ("short.mp4", "mjpeg,640,360")] {
+            assert_eq!(
+                size(&client, &generated.thumb(id(&client, name))),
+                expected,
+                "{name}"
+            );
         }
         for (name, expected) in [("phone.HEIC", "mjpeg,1200,1600"), ("scan.tiff", "mjpeg,800,600")] {
             assert_eq!(
@@ -501,6 +552,39 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn regenerates_everything() {
+        let Some(client) = library() else { return };
+        scan(&client).await;
+        let versions = || {
+            client
+                .app
+                .db
+                .with(|c| {
+                    c.prepare("SELECT id, version FROM items ORDER BY id")?
+                        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                        .collect::<rusqlite::Result<Vec<(i64, i64)>>>()
+                })
+                .unwrap()
+        };
+        let before = versions();
+        let thumb = client.app.tools.generated.thumb(id(&client, "phone.HEIC"));
+        std::fs::remove_file(&thumb).unwrap();
+
+        assert_eq!(scan(&client).await["total"], 1, "only broken.jpg is tried again");
+        let status = start(&client, r#"{"regenerate":true}"#).await;
+        assert_eq!(
+            (&status["regenerate"], &status["processed"], &status["failed"]),
+            (&true.into(), &10.into(), &1.into()),
+            "{status}"
+        );
+        assert!(thumb.exists());
+        // So that what was cached of them isn't used again.
+        for ((id, old), (_, new)) in before.iter().zip(versions()) {
+            assert!(new > *old, "item {id}");
+        }
+    }
+
+    #[tokio::test]
     async fn says_when_ffmpeg_is_missing() {
         let client = Client::with(|config| config.ffmpeg = "/nowhere/ffmpeg".into());
         std::fs::create_dir_all(&client.app.config.library).unwrap();
@@ -516,7 +600,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn runs_one_scan_at_a_time() {
         let client = Client::new();
-        assert!(client.app.scanner.begin());
+        assert!(client.app.scanner.begin(false));
         assert_eq!(
             client.call(Method::POST, "/api/scan").await.0,
             StatusCode::CONFLICT

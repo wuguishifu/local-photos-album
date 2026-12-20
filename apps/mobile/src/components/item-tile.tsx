@@ -56,6 +56,8 @@ export function ItemTile({
         <Image
           source={media(library, session, item, 'thumb')}
           style={StyleSheet.absoluteFill}
+          // It's in the item's shape.
+          contentFit="cover"
           recyclingKey={id}
           // In memory, so that the viewer has it at once when it takes over.
           cachePolicy="memory-disk"

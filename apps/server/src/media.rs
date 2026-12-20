@@ -11,7 +11,12 @@ use serde::Deserialize;
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 
-/// Thumbnails and previews are squares of this many pixels: a grid cell on a high density screen.
+/// A thumbnail's shorter side: a grid cell on a high density screen, which crops it to a square. It
+/// keeps the item's shape, so that the viewer can show it in place until the rest arrives.
+const THUMB: u32 = 400;
+/// A thumbnail's longer side at most, for panoramas.
+const THUMB_LONGEST: u32 = 1200;
+/// Previews are squares of this many pixels, to play over a thumbnail in the grid.
 const SQUARE: u32 = 400;
 /// The longest side of the JPEG made of a photo browsers can't show.
 const DISPLAY: u32 = 2560;
@@ -146,6 +151,15 @@ fn square() -> String {
     format!("scale={SQUARE}:{SQUARE}:force_original_aspect_ratio=increase,crop={SQUARE}:{SQUARE},setsar=1")
 }
 
+/// Scales to a thumbnail, in the shape it's shown in: a video's pixels needn't be square. Never up.
+fn thumb() -> String {
+    let shown = "iw*sar";
+    let scale = format!("min(min({THUMB}/min({shown},ih),{THUMB_LONGEST}/max({shown},ih)),1)");
+    // Even sides, which 4:2:0 needs.
+    let side = |length: &str| format!("max(2,round({length}*{scale}/2)*2)");
+    format!("scale='{}':'{}',setsar=1", side(shown), side("ih"))
+}
+
 #[derive(Debug, Clone)]
 pub struct Tools {
     pub ffmpeg: PathBuf,
@@ -222,13 +236,13 @@ impl Tools {
                     "{input},split[a][b];[a]{},format=yuvj420p[thumb];
                      [b]scale='min({DISPLAY},iw)':'min({DISPLAY},ih)':force_original_aspect_ratio=decrease,\
                      format=yuvj420p[display]",
-                    square()
+                    thumb()
                 ),
             ]);
         } else {
             command.args([
                 "-filter_complex",
-                &format!("{input},{},format=yuvj420p[thumb]", square()),
+                &format!("{input},{},format=yuvj420p[thumb]", thumb()),
             ]);
         }
         for (output, label) in outputs.iter().zip(["[thumb]", "[display]"]) {
@@ -315,7 +329,7 @@ impl Tools {
             "4",
         ]);
         command
-            .args(["-vf", &format!("{},format=yuvj420p", square()), "-f", "mjpeg"])
+            .args(["-vf", &format!("{},format=yuvj420p", thumb()), "-f", "mjpeg"])
             .arg(&output.temporary);
         run(&mut command).await?;
         output.keep()

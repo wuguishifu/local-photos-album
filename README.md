@@ -145,6 +145,10 @@ with them, and the next scan tries them again.
 If the library is empty when it wasn't before, the scan stops instead of removing everything, because
 that usually means a mount is missing.
 
+**Regenerate** makes every thumbnail and preview again, and reads the dates in the files again, for
+when a new release changes how they're made. It takes as long as the first scan, and what's there
+stays until it's replaced.
+
 ## Settings
 
 The defaults are the image's.

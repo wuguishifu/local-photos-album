@@ -66,6 +66,14 @@ const MIGRATIONS: &[&str] = &[
     -- What the clock said where it was taken, as if that were UTC, if the file knows.
     ALTER TABLE items ADD COLUMN taken_local INTEGER;
 ",
+    "
+    -- Goes up whenever the file or what's generated from it changes, so that URLs with it can be
+    -- cached for good. It starts at the modification time, which is what those URLs had before.
+    ALTER TABLE items ADD COLUMN version INTEGER NOT NULL DEFAULT 0;
+    UPDATE items SET version = mtime_ms;
+    DROP INDEX items_in_order;
+    CREATE INDEX items_in_order ON items (album_id, taken_at, id, has_thumb, version);
+",
 ];
 
 /// A handle to the one connection, which everything takes turns with: a household's requests don't

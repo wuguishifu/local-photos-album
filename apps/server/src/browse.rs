@@ -48,7 +48,8 @@ pub struct AlbumCard {
 #[derive(Serialize)]
 pub struct Picture {
     id: i64,
-    /// Changes when the file does. In a URL, it lets the browser keep what it got for good.
+    /// Changes when the file or what's generated from it does. In a URL, it lets the browser keep
+    /// what it got for good.
     version: i64,
 }
 
@@ -169,7 +170,7 @@ fn card(c: &Connection, id: i64, name: String) -> rusqlite::Result<AlbumCard> {
     let count = pictures.min(PREVIEWS);
     let mut wanted = (0..count).map(|i| i * pictures / count).peekable();
     let mut nth = c.prepare_cached(
-        "SELECT id, mtime_ms FROM items WHERE album_id = ?1 AND has_thumb
+        "SELECT id, version FROM items WHERE album_id = ?1 AND has_thumb
          ORDER BY taken_at, id LIMIT 1 OFFSET ?2",
     )?;
     let mut previews = Vec::new();
@@ -241,7 +242,7 @@ fn load_items(
         return Ok(None);
     }
     c.prepare_cached(
-        "SELECT id, mtime_ms, name, is_video, taken_at, duration_ms, has_thumb, has_preview, taken_local
+        "SELECT id, version, name, is_video, taken_at, duration_ms, has_thumb, has_preview, taken_local
          FROM items
          WHERE album_id = ?1 AND (taken_at, id) > (?2, ?3) ORDER BY taken_at, id LIMIT ?4",
     )?
