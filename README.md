@@ -54,7 +54,8 @@ They have to be:
 
 - **Static builds** for the NAS's CPU. The image has no shared libraries beyond the C and C++ ones, so
   the ones from a package manager won't start.
-- **Version 7 or later**, for the HEIC photos that iPhones take. Everything else works with older ones.
+- **Version 7 or later**, for AVIF photos and the HEIC ones that iPhones take. Everything else works
+  with older ones.
 - **Built with libx264**, which makes the video previews. Nearly all static builds are.
 
 ## Accounts
@@ -128,8 +129,8 @@ left out, as are hidden files, symbolic links and the folders a NAS keeps for it
 | Videos | MP4, MOV, M4V, MKV, WebM, AVI, MTS, M2TS, 3GP, MPEG, WMV, FLV, OGV |
 
 Videos play as they are, without being converted, so whether one plays depends on the browser. HEVC
-from iPhones plays in Safari and in most recent browsers on hardware that supports it. Every video
-has a preview and can be downloaded.
+from iPhones plays in Safari and in most recent browsers on hardware that supports it. Any video
+can be downloaded, and has a preview unless FFmpeg couldn't make one.
 
 ## Scanning
 
@@ -145,6 +146,8 @@ If the library is empty when it wasn't before, the scan stops instead of removin
 that usually means a mount is missing.
 
 ## Settings
+
+The defaults are the image's.
 
 | Variable | Default | |
 |---|---|---|

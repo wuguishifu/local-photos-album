@@ -256,4 +256,23 @@ pub(crate) mod tests {
             "sessions go on"
         );
     }
+
+    #[tokio::test]
+    async fn finishes_sign_ins_of_clients_that_hang_up() {
+        let client = Client::new();
+        let places = client.app.password_queue.available_permits();
+        let turn = client.app.password_checks.acquire().await.unwrap();
+        let (request, body) = login("wrong horse");
+        let hung_up = tokio::time::timeout(Duration::from_millis(50), client.send(request, &body)).await;
+        assert!(hung_up.is_err());
+        assert_eq!(
+            client.app.password_queue.available_permits(),
+            places - 1,
+            "it's still in the queue"
+        );
+        drop(turn);
+        while client.app.password_queue.available_permits() < places {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
 }

@@ -35,8 +35,24 @@ pub async fn login(
     headers: HeaderMap,
     Json(Login { username, password }): Json<Login>,
 ) -> Result<Response, ApiError> {
-    let too_many = |message: String| ApiError(StatusCode::TOO_MANY_REQUESTS, message);
     let address = client_address(&headers, peer.map(|Extension(ConnectInfo(peer))| peer.ip()));
+    // A task of its own, because this function is dropped when the client hangs up. The password
+    // check can't be stopped halfway, so it has to keep its turn and its place until it's done.
+    let token = tokio::spawn(sign_in(app.clone(), address, username, password))
+        .await
+        .expect("signing in panicked")?;
+    let cookie = cookie(&app, &headers, &token, SESSION_SECONDS);
+    Ok((StatusCode::NO_CONTENT, [(SET_COOKIE, cookie)]).into_response())
+}
+
+/// Checks a password and starts a session, whose token it returns.
+async fn sign_in(
+    app: AppState,
+    address: IpAddr,
+    username: String,
+    password: String,
+) -> Result<String, ApiError> {
+    let too_many = |message: String| ApiError(StatusCode::TOO_MANY_REQUESTS, message);
     let _place = app
         .password_queue
         .try_acquire()
@@ -80,9 +96,7 @@ pub async fn login(
         ));
     };
     app.limiter.succeeded(address, &username);
-    let token = app.db.call(move |c| users::start_session(c, user_id)).await?;
-    let cookie = cookie(&app, &headers, &token, SESSION_SECONDS);
-    Ok((StatusCode::NO_CONTENT, [(SET_COOKIE, cookie)]).into_response())
+    Ok(app.db.call(move |c| users::start_session(c, user_id)).await?)
 }
 
 /// Who's asking: what the nearest proxy says, which is the last address in the header, or whoever

@@ -175,6 +175,8 @@ impl Tools {
             .expect("reading a photo panicked")
             .map_err(|error| error.to_string())?;
         let format = format.ok_or("not a photo, or a kind that isn't supported")?;
+        // Browsers go by the container for AVIF, whatever its Exif says, and they show the original.
+        let orientation = orientation.filter(|_| format != Format::Avif);
 
         let mut command = self.ffmpeg();
         // `input` is the filters that give the whole, upright photo.
@@ -199,7 +201,14 @@ impl Tools {
                     let turn = upright(orientation.unwrap_or(grid.orientation));
                     format!("{},{turn}", grid.filter)
                 }
-                None => "[0:V:0]null".into(),
+                // FFmpeg 7 doesn't turn these by itself, and later versions do.
+                None => match orientation {
+                    Some(orientation) => {
+                        command.arg("-noautorotate");
+                        format!("[0:V:0]{}", upright(orientation))
+                    }
+                    None => "[0:V:0]null".into(),
+                },
             },
         };
         command.args(["-threads", "1", "-i"]).arg(source);
