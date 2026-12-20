@@ -10,10 +10,7 @@
     "runtimeVersion": {
       "policy": "fingerprint"
     },
-    "platforms": [
-      "ios",
-      "android"
-    ],
+    "platforms": ["ios", "android"],
     "ios": {
       "bundleIdentifier": "dev.wuguishifu.photos",
       "supportsTablet": true,
