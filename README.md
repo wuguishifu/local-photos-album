@@ -1,22 +1,153 @@
 # local-photos-album
 
-A small self-hosted album viewer for photos and videos on a filesystem.
+A small self-hosted album viewer for the photos and videos in a folder. It never changes the folder,
+and idles at about 5 MB of memory, so it's fine to run several on one NAS.
+
+## Running it
+
+```yaml
+services:
+  family-photos:
+    image: ghcr.io/wuguishifu/local-photos-album:latest
+    container_name: family-photos
+    restart: unless-stopped
+    # The user that owns the data folder and can read the photos.
+    user: "1000:1000"
+    ports:
+      - "8080:8080"
+    environment:
+      PHOTOS_TITLE: Family photos
+    volumes:
+      - /volume1/photos/family:/library:ro
+      - ./family-data:/data
+      - /volume1/tools/ffmpeg/ffmpeg:/bin/ffmpeg:ro
+      - /volume1/tools/ffmpeg/ffprobe:/bin/ffprobe:ro
+```
+
+1. Create the data folder first (`mkdir family-data`), so that it belongs to you rather than root.
+2. Start it with `docker compose up -d`.
+3. [Create an account](#accounts).
+4. Open `http://<your NAS>:8080`, sign in and press **Scan**.
+
+`latest` is the last stable release, and `edge` is the last merge to main. Until there's a stable
+release, use `edge`.
+
+For another set of albums, add another service with its own name, port, library and data folder. Each
+has its own accounts, and being signed in to one doesn't affect the others.
+
+### FFmpeg
+
+FFmpeg isn't in the image. Mount `ffmpeg` and `ffprobe` at `/bin`, either as two files as above or as
+a folder that holds both. They have to be:
+
+- **Static builds** for the NAS's CPU. The image has no shared libraries beyond the C and C++ ones, so
+  the ones from a package manager won't start.
+- **Version 7 or later**, for the HEIC photos that iPhones take. Everything else works with older ones.
+- **Built with libx264**, which makes the video previews. Nearly all static builds are.
 
 ## Accounts
 
 There's no sign-up page. Create accounts with a command in the running container:
 
 ```sh
-docker exec -it photos photos user add bo
+docker exec -it family-photos photos user add bo
 ```
 
-It asks for a password (8 characters or more) without showing it. The first `photos` is the
-container's name and the second is the command. To manage accounts later:
+It asks for a password (8 characters or more) without showing it. `family-photos` is the container's
+name, and `photos` is the command in it. To manage accounts later:
 
 ```sh
-docker exec -it photos photos user passwd bo   # change a password; signs bo out everywhere
-docker exec photos photos user remove bo
-docker exec photos photos user list
+docker exec -it family-photos photos user passwd bo   # change a password; signs bo out everywhere
+docker exec family-photos photos user remove bo
+docker exec family-photos photos user list
 ```
 
 Passwords are stored as salted bcrypt hashes.
+
+Over plain HTTP, anyone on the network between you and the NAS can read passwords and photos. That's
+usually fine at home. Before opening it to the internet, put it behind a reverse proxy with HTTPS
+that sets `X-Forwarded-Proto`.
+
+## Albums
+
+Albums are the folders in the library, nested the same way:
+
+```
+friends/
+  alice/
+    image.png
+  bob/
+    video.mov
+people/
+  charlie/
+    image.png
+```
+
+Here the first page shows `friends` and `people`, and `friends` opens to `alice` and `bob`. A folder
+can have both photos and folders in it. Those with neither photos nor videos anywhere in them are
+left out, as are hidden files, symbolic links and the folders a NAS keeps for itself, like `@eaDir`.
+
+| | |
+|---|---|
+| Photos | JPEG, PNG, WebP, GIF, HEIC, AVIF, TIFF, BMP |
+| Videos | MP4, MOV, M4V, MKV, WebM, AVI, MTS, M2TS, 3GP, MPEG, WMV, FLV, OGV |
+
+Videos play as they are, without being converted, so whether one plays depends on the browser. HEVC
+from iPhones plays in Safari and in most recent browsers on hardware that supports it. Every video
+has a preview and can be downloaded.
+
+## Scanning
+
+Changes in the library show up after a scan, which looks for files that were added, changed or
+removed, and generates thumbnails and previews for them. The first scan of a large library can take
+hours, mostly for videos. You can browse in the meantime, and if the container restarts, it carries
+on.
+
+Files that can't be processed still show up, without a thumbnail. `docker logs` says what's wrong
+with them, and the next scan tries them again.
+
+If the library is empty when it wasn't before, the scan stops instead of removing everything, because
+that usually means a mount is missing.
+
+## Settings
+
+| Variable | Default | |
+|---|---|---|
+| `PHOTOS_TITLE` | `Photos` | The name at the top of the page |
+| `PHOTOS_JOBS` | CPU cores, up to 4 | How many photos a scan processes at once. Lower it to keep the NAS responsive. Videos always go one at a time |
+| `PHOTOS_BIND` | `0.0.0.0:8080` | The address it listens on |
+| `PHOTOS_LIBRARY` | `/library` | |
+| `PHOTOS_DATA` | `/data` | |
+| `PHOTOS_FFMPEG` | `/bin/ffmpeg` | |
+| `PHOTOS_FFPROBE` | `/bin/ffprobe` | |
+
+`/data` holds the database, `photos.db`, and the generated files, in `generated`. They belong
+together, so back up or delete the folder as a whole. Deleting it loses the accounts; everything else
+comes back with a scan.
+
+## Development
+
+It's one Rust program, in `src`, with the website in `web` built in. With FFmpeg in `PATH`:
+
+```sh
+export PHOTOS_LIBRARY=~/Pictures/test PHOTOS_DATA=./data
+export PHOTOS_FFMPEG=$(which ffmpeg) PHOTOS_FFPROBE=$(which ffprobe)
+cargo run -- user add me
+cargo run
+```
+
+CI runs these on every pull request:
+
+```sh
+cargo fmt --all --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
+```
+
+### Releases
+
+Every merge to main that changes more than documentation publishes a patch version as a prerelease,
+tagged `X.Y.Z` and `edge`. Put `skip-release` in the PR's title to skip that.
+
+For a stable release, run the **Release** workflow by hand and choose how far to bump the version. That
+also moves `latest` and `X.Y`.
