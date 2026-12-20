@@ -1,4 +1,4 @@
-// Talking to a library's server. The types are what `src/browse.rs` sends.
+// Talking to a library's server. The types are what `apps/server/src/browse.rs` sends.
 
 import { candidates, isSafe, pageTitle, sessionCookie } from './address';
 import { endSession, getSession, type Library } from './libraries';

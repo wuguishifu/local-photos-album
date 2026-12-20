@@ -2,6 +2,8 @@
 
 # The one recipe for the photos binary and its image.
 #
+# Run from the top of the repository, with -f apps/server/Dockerfile added to each:
+#
 #   docker build .                                      compile from source, then the image
 #   docker build --target binary --output type=local,dest=out .
 #                                                       compile, and export just the binary
@@ -25,17 +27,18 @@ ARG RUST_VERSION
 # clippy and rustfmt, which a build doesn't use, every time. The check below keeps the two in step.
 ENV RUSTUP_TOOLCHAIN=${RUST_VERSION} \
     CARGO_TERM_COLOR=always
-WORKDIR /build
-COPY rust-toolchain.toml Cargo.toml Cargo.lock ./
-COPY src src
-COPY web web
+# Laid out as in the repository, because the server compiles in the website next to it.
+WORKDIR /build/apps/server
+COPY apps/server/rust-toolchain.toml apps/server/Cargo.toml apps/server/Cargo.lock ./
+COPY apps/server/src src
+COPY apps/web/src ../web/src
 # The version the binary reports (src/lib.rs). Declared after the copies so a new version doesn't
 # invalidate them.
 ARG PHOTOS_VERSION
 ARG TARGETARCH
 # The target dir is a cache mount, not a layer, so the binary is copied out of it in the same step.
 RUN --mount=type=cache,id=photos-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,id=photos-target-${TARGETARCH},target=/build/target,sharing=locked \
+    --mount=type=cache,id=photos-target-${TARGETARCH},target=/build/apps/server/target,sharing=locked \
     <<'SH'
 set -eu
 if ! grep -qx "channel = \"$RUST_VERSION\"" rust-toolchain.toml; then

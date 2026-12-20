@@ -1,0 +1,8 @@
+packages:
+  - 'apps/*'
+
+allowBuilds:
+  nx: true
+
+# React Native tooling expects a flat node_modules.
+nodeLinker: hoisted

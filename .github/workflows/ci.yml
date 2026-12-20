@@ -39,18 +39,23 @@ jobs:
       # With no toolchain named, rustup installs the one rust-toolchain.toml pins, with its
       # components.
       - name: Setup Rust
+        working-directory: apps/server
         run: rustup toolchain install
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/server
 
       # Each check step runs even if one before it failed, so one run reports every failure.
       - name: Format
         if: ${{ !cancelled() }}
+        working-directory: apps/server
         run: cargo fmt --all --check
 
       - name: Lint
         if: ${{ !cancelled() }}
+        working-directory: apps/server
         run: cargo clippy --all-targets --locked -- -D warnings
 
       - name: Test
@@ -58,6 +63,7 @@ jobs:
         env:
           # Without FFmpeg the tests that need it skip themselves, which would be wrong here.
           PHOTOS_REQUIRE_FFMPEG: "1"
+        working-directory: apps/server
         run: cargo test --locked
 
   # The release workflow builds from the same Dockerfile, so a change that breaks it fails here
@@ -79,6 +85,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
+          file: apps/server/Dockerfile
           load: true
           tags: photos:ci
           cache-from: type=gha
