@@ -7,6 +7,7 @@ import { type Item, media } from '@/lib/api';
 import { duration } from '@/lib/format';
 import type { Library } from '@/lib/libraries';
 import { useColors } from '@/lib/theme';
+import { learnShape } from '@/zoom/shapes';
 import { claimOpening, trackTile, useIsShowing } from '@/zoom/tiles';
 
 import { Icon } from './ui';
@@ -31,6 +32,7 @@ export function ItemTile({
   const track = useMemo(() => trackTile(id), [id]);
   // The viewer is drawing it, so the square is left empty.
   const showing = useIsShowing(id);
+  const thumb = media(library, session, item, 'thumb');
 
   const open = async () => {
     if (!(await claimOpening(id))) return;
@@ -54,7 +56,7 @@ export function ItemTile({
     >
       {item.thumb ? (
         <Image
-          source={media(library, session, item, 'thumb')}
+          source={thumb}
           style={StyleSheet.absoluteFill}
           // It's in the item's shape.
           contentFit="cover"
@@ -62,6 +64,12 @@ export function ItemTile({
           // In memory, so that the viewer has it at once when it takes over.
           cachePolicy="memory-disk"
           transition={150}
+          onLoad={({ source }) => {
+            // Not one that was loading for the item this square showed before.
+            if (source.url.endsWith(thumb.uri.slice(library.url.length))) {
+              learnShape(library.id, item, source, false);
+            }
+          }}
         />
       ) : (
         <>

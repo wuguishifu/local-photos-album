@@ -313,11 +313,19 @@ export function useZoomTransition({
     );
   }, [item, fitted.width, fitted.height]);
 
+  /**
+   * Whether it's finished opening. Until then the layer over the grid only has the thumbnail, so that
+   * a large photo isn't loaded a second time while it opens.
+   */
+  const [opened, setOpened] = useState(false);
   useEffect(() => {
-    setFlight(flight);
+    setFlight({
+      thumb: flight.thumb,
+      display: opened ? flight.display : undefined,
+    });
     // The sources are new objects every time.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [setFlight, flight.thumb?.uri, flight.display?.uri]);
+  }, [setFlight, flight.thumb?.uri, flight.display?.uri, opened]);
 
   useEffect(() => {
     chromeShown.set(withTiming(chrome ? 1 : 0, { duration: CHROME_FADE_MS }));
@@ -415,7 +423,13 @@ export function useZoomTransition({
     gesture,
     ...zoomStyles,
     chromeStyle,
-    open: () => progress.set(withSpring(1, OPEN_SPRING)),
+    open: () =>
+      progress.set(
+        withSpring(1, OPEN_SPRING, (finished) => {
+          'worklet';
+          if (finished) scheduleOnRN(setOpened, true);
+        }),
+      ),
     /** Closes without a drag, as a button does. */
     close: async () => {
       onClosing();

@@ -35,6 +35,7 @@ import { type Item, media } from '@/lib/api';
 import { type Library, useLibrary, useSession } from '@/lib/libraries';
 import { useItems } from '@/lib/queries';
 import { setViewerStatusBar } from '@/lib/status-bar';
+import { getShape, learnShape } from '@/zoom/shapes';
 import { measureTile, setShowing, takeOpeningRect } from '@/zoom/tiles';
 import {
   fitInside,
@@ -47,18 +48,6 @@ const MAX_ZOOM = 5;
 const DOUBLE_TAP = 2.5;
 /** How long opening waits for the thumbnail to be on screen before it goes anyway. */
 const OPEN_WAIT_MS = 150;
-
-/**
- * The shape of every photo and video that's been shown. The server doesn't say, so it's only known
- * once something of it has loaded, and remembering it lets it open in the right shape the next time.
- * A thumbnail has the item's shape, but only `exact` once the item itself has loaded: one made by an
- * older server is a square crop.
- */
-const shapes = new Map<string, Size & { exact: boolean }>();
-
-/** Whether two sizes have the same shape, give or take a thumbnail's rounding. */
-const sameShape = (a: Size, b: Size) =>
-  Math.abs((a.width / a.height) * (b.height / b.width) - 1) < 0.01;
 
 export default function ViewScreen() {
   const params = useLocalSearchParams<{
@@ -122,21 +111,15 @@ function Viewer({ library, session, album, first }: ViewerProps) {
   const [zoomingOut, setZoomingOut] = useState(false);
   const closed = useRef(false);
 
-  // Only counts up, to draw again when a shape is added.
+  // Only counts up, to draw again when a shape is learned.
   const [, setShapesSeen] = useState(0);
-  const shapeKey = (item: Item) => `${library.id}/${item.id}/${item.version}`;
-  const learnShape = (item: Item, { width, height }: Size, exact: boolean) => {
-    const known = shapes.get(shapeKey(item));
-    if (!width || !height || known?.exact) return;
-    if (known && (!exact || sameShape(known, { width, height }))) {
-      if (exact) known.exact = true;
-      return;
+  const learn = (item: Item, shape: Size, exact: boolean) => {
+    if (learnShape(library.id, item, shape, exact)) {
+      setShapesSeen((seen) => seen + 1);
     }
-    shapes.set(shapeKey(item), { width, height, exact });
-    setShapesSeen((seen) => seen + 1);
   };
   const fitted = (item: Item | undefined) =>
-    fitInside(item && shapes.get(shapeKey(item)), { width, height });
+    fitInside(item && getShape(library.id, item), { width, height });
   /** The player of the video being looked at, for its controls. */
   const [player, setPlayer] = useState<VideoPlayer>();
   const toggleChrome = useCallback(() => setBare((bare) => !bare), []);
@@ -276,7 +259,7 @@ function Viewer({ library, session, album, first }: ViewerProps) {
                   height,
                   fitted: fitted(item),
                   onShape: (shape: Size, exact: boolean) =>
-                    learnShape(item, shape, exact),
+                    learn(item, shape, exact),
                   onShown: i === index ? startOpening : undefined,
                 };
                 return item.video ? (
