@@ -69,6 +69,11 @@ export function DrawerContent({ close }: { close: () => void }) {
           title="Add library"
           onPress={() => router.push('/add')}
         />
+        <Button
+          kind="plain"
+          title="Settings"
+          onPress={() => router.push('/settings')}
+        />
       </View>
     </View>
   );
@@ -150,5 +155,5 @@ const styles = StyleSheet.create({
   rowText: { flex: 1 },
   name: { fontSize: 17, fontWeight: '600' },
   detail: { marginTop: 2, fontSize: 13 },
-  footer: { paddingHorizontal: 16, paddingTop: 12 },
+  footer: { gap: 8, paddingHorizontal: 16, paddingTop: 12 },
 });

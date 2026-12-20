@@ -12,7 +12,7 @@
       "bundleIdentifier": "dev.wuguishifu.photos",
       "supportsTablet": true,
       "config": {
-        "usesNonExemptEncryption": false
+        "usesNonExemptEncryption": true
       },
       "infoPlist": {
         "NSAppTransportSecurity": {
@@ -57,7 +57,9 @@
           }
         }
       ],
-      "expo-font"
+      "expo-font",
+      "@wuguishifu/expo-tsnet",
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true,

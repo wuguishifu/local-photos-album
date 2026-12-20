@@ -1,6 +1,14 @@
 // Talking to a library's server. The types are what `apps/server/src/browse.rs` sends.
 
-import { candidates, isSafe, pageTitle, sessionCookie } from './address';
+import { getStatus, type TailnetState } from '@wuguishifu/expo-tsnet';
+
+import {
+  candidates,
+  isOnTailnet,
+  isSafe,
+  pageTitle,
+  sessionCookie,
+} from './address';
 import { endSession, getSession, type Library } from './libraries';
 
 export type Picture = { id: number; version: number };
@@ -48,6 +56,23 @@ export class HttpError extends Error {
   }
 }
 
+const TAILNET_PROBLEMS: Record<Exclude<TailnetState, 'running'>, string> = {
+  stopped:
+    'This address is on a tailnet. To reach it, sign in to Tailscale in the settings.',
+  needsLogin:
+    'This address is on a tailnet. To reach it, sign in to Tailscale in the settings.',
+  needsMachineAuth:
+    'This address is on a tailnet, and an admin of it has to approve this device first.',
+  starting: 'This address is on a tailnet, and Tailscale is still connecting.',
+};
+
+/** The server is on a tailnet that the app isn't connected to. */
+export class TailnetError extends HttpError {
+  constructor(state: Exclude<TailnetState, 'running'>) {
+    super(0, TAILNET_PROBLEMS[state]);
+  }
+}
+
 type Options = { method?: string; body?: object; session?: string };
 
 /**
@@ -75,6 +100,10 @@ async function send(
     // Read here, so that the timeout covers it too.
     return { response, text: await response.text() };
   } catch {
+    const { state } = getStatus();
+    if (state !== 'running' && isOnTailnet(new URL(url).hostname)) {
+      throw new TailnetError(state);
+    }
     throw new HttpError(0, "Can't reach the server.");
   } finally {
     clearTimeout(timer);

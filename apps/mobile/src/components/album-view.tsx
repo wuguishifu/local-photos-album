@@ -27,6 +27,7 @@ import { useFinishLanding, useZoomScroll } from '@/zoom/transition';
 
 import { ItemTile } from './item-tile';
 import { SignIn } from './sign-in';
+import { TailnetHelp } from './errors';
 import { Button, Icon, Message } from './ui';
 
 const GUTTER = 16;
@@ -138,6 +139,7 @@ function Contents({ library, albumId, session }: Props & { session: string }) {
             onPress={() => album.refetch()}
           />
         )}
+        <TailnetHelp error={album.error} />
       </Message>
     );
   }
