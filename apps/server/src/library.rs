@@ -218,11 +218,12 @@ fn update_items(
         })?
         .collect::<rusqlite::Result<_>>()?;
     let mut insert = c.prepare_cached(
-        "INSERT INTO items (album_id, name, is_video, size, mtime_ms, taken_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO items (album_id, name, is_video, size, mtime_ms, version, taken_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)",
     )?;
     let mut update = c.prepare_cached(
-        "UPDATE items SET size = ?2, mtime_ms = ?3, taken_at = ?4, taken_local = NULL, duration_ms = NULL,
-             has_thumb = 0, has_preview = 0, done = 0, error = NULL
+        "UPDATE items SET size = ?2, mtime_ms = ?3, version = version + 1, taken_at = ?4, taken_local = NULL,
+             duration_ms = NULL, has_thumb = 0, has_preview = 0, done = 0, error = NULL
          WHERE id = ?1",
     )?;
     for File {

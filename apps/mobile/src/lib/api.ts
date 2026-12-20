@@ -10,6 +10,7 @@ import {
   sessionCookie,
 } from './address';
 import { endSession, getSession, type Library } from './libraries';
+import { untilTailnetConnects } from './tailnet';
 
 export type Picture = { id: number; version: number };
 
@@ -81,8 +82,11 @@ type Options = { method?: string; body?: object; session?: string };
  */
 async function send(
   url: string,
-  { method = 'GET', body, session }: Options = {},
-) {
+  options: Options = {},
+  again = false,
+): Promise<{ response: Response; text: string }> {
+  const { method = 'GET', body, session } = options;
+  const connected = getStatus().state === 'running';
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), TIMEOUT);
   try {
@@ -100,6 +104,11 @@ async function send(
     // Read here, so that the timeout covers it too.
     return { response, text: await response.text() };
   } catch {
+    // Sent as the app opened, before the tailnet was up: those fail at once instead of waiting for
+    // it. Once it's up, they may get through.
+    if (!connected && !again && (await untilTailnetConnects())) {
+      return send(url, options, true);
+    }
     const { state } = getStatus();
     if (state !== 'running' && isOnTailnet(new URL(url).hostname)) {
       throw new TailnetError(state);

@@ -6,13 +6,12 @@ import Storage from 'expo-sqlite/kv-store';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 
-import { TailnetError } from './api';
-import { queryClient } from './queries';
-
 export { useTailnet } from '@wuguishifu/expo-tsnet';
 
 const STORAGE_KEY = 'tailnet';
 const TIMEOUT = 30_000;
+/** How long a request that failed as the app opened waits for the tailnet to connect. */
+const CONNECT_WAIT = 10_000;
 
 /** iOS can only send requests through the app's own connection since 17. */
 export const isTailnetSupported =
@@ -26,25 +25,53 @@ const start = () =>
   });
 
 let wasRunning = false;
+/** Whether it's being started as the app opens, and still says it's stopped. */
+let resuming = false;
 
-/** Call once, before anything is loaded. */
-export function resumeTailnet() {
+/** Call once, before anything is loaded. `onConnect` runs whenever it connects. */
+export function resumeTailnet(onConnect: () => void) {
   if (!isTailnetSupported) return;
   Tsnet.addStatusListener(({ state }) => {
+    if (state !== 'stopped') resuming = false;
     const running = state === 'running';
     if (running && !wasRunning) {
       Storage.setItemSync(STORAGE_KEY, 'on');
-      // What couldn't be reached a moment ago may be now.
-      queryClient.refetchQueries({
-        predicate: ({ state }) => state.error instanceof TailnetError,
-      });
+      onConnect();
     }
     wasRunning = running;
   });
   if (Storage.getItemSync(STORAGE_KEY)) {
-    // The status has the reason too, for the settings.
-    start().catch((error) => console.warn("Couldn't start Tailscale", error));
+    resuming = true;
+    start().catch((error) => {
+      resuming = false;
+      // The status has the reason too, for the settings.
+      console.warn("Couldn't start Tailscale", error);
+    });
   }
+}
+
+/**
+ * Waits for the tailnet if it's on its way. It is for a moment after the app opens, and requests to
+ * it until then fail at once instead of waiting. True once it's connected, and false if it isn't
+ * coming or doesn't come in time.
+ */
+export function untilTailnetConnects(): Promise<boolean> {
+  if (!isTailnetSupported) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const check = ({ state, error }: Tsnet.TailnetStatus) => {
+      const coming = state === 'starting' || (state === 'stopped' && resuming);
+      if (state === 'running') finish(true);
+      else if (error || !coming) finish(false);
+    };
+    const finish = (connected: boolean) => {
+      clearTimeout(timer);
+      subscription.remove();
+      resolve(connected);
+    };
+    const timer = setTimeout(() => finish(false), CONNECT_WAIT);
+    const subscription = Tsnet.addStatusListener(check);
+    check(Tsnet.getStatus());
+  });
 }
 
 /** Opens Tailscale's sign-in page, and closes it again once that's done. */

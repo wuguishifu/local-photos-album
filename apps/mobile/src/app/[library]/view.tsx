@@ -3,7 +3,7 @@
 import { useEvent, useEventListener } from 'expo';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useVideoPlayer, VideoView } from 'expo-video';
+import { type VideoPlayer, useVideoPlayer, VideoView } from 'expo-video';
 import {
   useCallback,
   useEffect,
@@ -28,13 +28,14 @@ import {
   useTapGesture,
 } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { VIEWER_BAR, ViewerBar } from '@/components/viewer-bar';
+import { VideoControls } from '@/components/video-controls';
+import { ViewerBar } from '@/components/viewer-bar';
 import { type Item, media } from '@/lib/api';
 import { type Library, useLibrary, useSession } from '@/lib/libraries';
 import { useItems } from '@/lib/queries';
 import { setViewerStatusBar } from '@/lib/status-bar';
+import { getShape, learnShape } from '@/zoom/shapes';
 import { measureTile, setShowing, takeOpeningRect } from '@/zoom/tiles';
 import {
   fitInside,
@@ -47,12 +48,6 @@ const MAX_ZOOM = 5;
 const DOUBLE_TAP = 2.5;
 /** How long opening waits for the thumbnail to be on screen before it goes anyway. */
 const OPEN_WAIT_MS = 150;
-
-/**
- * The shape of every photo and video that's been opened. The server doesn't say, so it's only known
- * once one has loaded, and remembering it lets it open in the right shape the next time.
- */
-const shapes = new Map<string, Size>();
 
 export default function ViewScreen() {
   const params = useLocalSearchParams<{
@@ -116,22 +111,19 @@ function Viewer({ library, session, album, first }: ViewerProps) {
   const [zoomingOut, setZoomingOut] = useState(false);
   const closed = useRef(false);
 
-  // Only counts up, to draw again when a shape is added.
+  // Only counts up, to draw again when a shape is learned.
   const [, setShapesSeen] = useState(0);
-  const shapeKey = (item: Item) => `${library.id}/${item.id}/${item.version}`;
-  const learnShape = (item: Item, { width, height }: Size) => {
-    if (!width || !height || shapes.has(shapeKey(item))) return;
-    shapes.set(shapeKey(item), { width, height });
-    setShapesSeen((seen) => seen + 1);
+  const learn = (item: Item, shape: Size, exact: boolean) => {
+    if (learnShape(library.id, item, shape, exact)) {
+      setShapesSeen((seen) => seen + 1);
+    }
   };
-  // The video player has buttons in its corners, which would be under the bar's. As much is left out
-  // at the bottom, because what opens and closes has to be in the middle.
-  const videoHeight = height - 2 * (useSafeAreaInsets().top + VIEWER_BAR);
   const fitted = (item: Item | undefined) =>
-    fitInside(item && shapes.get(shapeKey(item)), {
-      width,
-      height: item?.video ? videoHeight : height,
-    });
+    fitInside(item && getShape(library.id, item), { width, height });
+  /** The player of the video being looked at, for its controls. */
+  const [player, setPlayer] = useState<VideoPlayer>();
+  const toggleChrome = useCallback(() => setBare((bare) => !bare), []);
+  const hideChrome = useCallback(() => setBare(true), []);
 
   const transition = useZoomTransition({
     from,
@@ -224,9 +216,7 @@ function Viewer({ library, session, album, first }: ViewerProps) {
 
   // Once the album shows through, the status bar is as it is there.
   const leaving = dragging || closing;
-  // A video keeps the bar, because its own controls take the taps that would bring it back.
-  const barShown = !bare || !!current?.video;
-  const statusBar = leaving ? null : barShown ? 'light' : 'hidden';
+  const statusBar = leaving ? null : bare ? 'hidden' : 'light';
   useEffect(() => setViewerStatusBar(statusBar), [statusBar]);
   useEffect(() => () => setViewerStatusBar(null), []);
   return (
@@ -268,20 +258,21 @@ function Viewer({ library, session, album, first }: ViewerProps) {
                   width,
                   height,
                   fitted: fitted(item),
-                  onShape: (shape: Size) => learnShape(item, shape),
+                  onShape: (shape: Size, exact: boolean) =>
+                    learn(item, shape, exact),
                   onShown: i === index ? startOpening : undefined,
                 };
                 return item.video ? (
                   <VideoPage
                     {...props}
-                    videoHeight={videoHeight}
-                    controls={!leaving}
+                    onTap={toggleChrome}
+                    onPlayer={setPlayer}
                   />
                 ) : (
                   <PhotoPage
                     {...props}
                     zoomOut={zoomingOut}
-                    onTap={() => setBare((bare) => !bare)}
+                    onTap={toggleChrome}
                     onZoom={zoomChanged}
                   />
                 );
@@ -290,9 +281,17 @@ function Viewer({ library, session, album, first }: ViewerProps) {
           </Animated.View>
         </Animated.View>
       </GestureDetector>
+      {current?.video && player && (
+        <VideoControls
+          player={player}
+          shown={!bare && !leaving}
+          onHide={hideChrome}
+          style={transition.chromeStyle}
+        />
+      )}
       <ViewerBar
         item={current}
-        shown={barShown && !leaving}
+        shown={!bare && !leaving}
         onBack={back}
         style={transition.chromeStyle}
       />
@@ -310,7 +309,8 @@ type PageProps = {
   height: number;
   /** Its size on screen, or a square until its shape is known. */
   fitted: Size;
-  onShape: (shape: Size) => void;
+  /** Its shape, from its thumbnail or, `exact`, from the item itself. */
+  onShape: (shape: Size, exact: boolean) => void;
   /** When there's something of it on screen. */
   onShown?: () => void;
 };
@@ -403,6 +403,7 @@ function PhotoPage({
                 source={media(library, session, item, 'thumb')}
                 style={StyleSheet.absoluteFill}
                 cachePolicy="memory-disk"
+                onLoad={({ source }) => onShape(source, false)}
                 onDisplay={onShown}
               />
             )}
@@ -416,7 +417,7 @@ function PhotoPage({
                 allowDownscaling={!zoomed}
                 onLoad={({ source }) => {
                   setState('shown');
-                  onShape(source);
+                  onShape(source, true);
                 }}
                 onError={() => setState('failed')}
               />
@@ -438,56 +439,55 @@ function PhotoPage({
 
 function VideoPage({
   active,
-  videoHeight,
-  controls,
+  onTap,
+  onPlayer,
   ...props
-}: PageProps & { videoHeight: number; controls: boolean }) {
+}: PageProps & {
+  onTap: () => void;
+  /** Only while it's active, when it has one. */
+  onPlayer: (player: VideoPlayer | undefined) => void;
+}) {
   const { item, library, session, width, height, onShown } = props;
+  const tap = useTapGesture({ runOnJS: true, onActivate: onTap });
   return (
-    <View
-      style={{
-        width,
-        height,
-        paddingVertical: (height - videoHeight) / 2,
-      }}
-    >
-      {item.thumb && (
-        // The middle of the video, so as wide or as high as it is.
-        <View style={[styles.over, styles.center]}>
-          <Image
-            source={media(library, session, item, 'thumb')}
-            style={{
-              width: Math.min(props.fitted.width, props.fitted.height),
-              aspectRatio: 1,
-            }}
-            cachePolicy="memory-disk"
-            onDisplay={onShown}
+    <GestureDetector gesture={tap}>
+      <View style={{ width, height }}>
+        {item.thumb && (
+          <View style={[styles.over, styles.center]}>
+            <Image
+              source={media(library, session, item, 'thumb')}
+              style={props.fitted}
+              // An older server's is the middle of the video, which then stays in the middle.
+              contentFit="contain"
+              cachePolicy="memory-disk"
+              onLoad={({ source }) => props.onShape(source, false)}
+              onDisplay={onShown}
+            />
+          </View>
+        )}
+        {active && (
+          <Video
+            source={media(library, session, item, 'original')}
+            onShape={props.onShape}
+            onPlayer={onPlayer}
           />
-        </View>
-      )}
-      {active && (
-        <Video
-          source={media(library, session, item, 'original')}
-          onShape={props.onShape}
-          controls={controls}
-        />
-      )}
-    </View>
+        )}
+      </View>
+    </GestureDetector>
   );
 }
 
 function Video({
   source,
   onShape,
-  controls,
+  onPlayer,
 }: {
-  /** Not while it closes, when they'd shrink along with it. */
-  controls: boolean;
   source: ReturnType<typeof media>;
-  onShape: (shape: Size) => void;
+  onShape: (shape: Size, exact: boolean) => void;
+  onPlayer: (player: VideoPlayer | undefined) => void;
 }) {
   const player = useVideoPlayer(source, (player) => player.play());
-  const [playing, setPlaying] = useState(false);
+  const [rendered, setRendered] = useState(false);
   const { status } = useEvent(player, 'statusChange', {
     status: player.status,
   });
@@ -498,9 +498,16 @@ function Video({
     const [frame] = await player
       .generateThumbnailsAsync(0, size)
       .catch(() => []);
-    if (frame) onShape(frame);
+    if (frame) onShape(frame, true);
   });
-  if (status === 'error') {
+  const failed = status === 'error';
+  // Its controls are the viewer's.
+  useEffect(() => {
+    if (failed) return;
+    onPlayer(player);
+    return () => onPlayer(undefined);
+  }, [player, failed, onPlayer]);
+  if (failed) {
     return (
       <View style={[styles.over, styles.center, styles.dim]}>
         <Text style={styles.failed}>This device can’t play this video.</Text>
@@ -510,10 +517,10 @@ function Video({
   return (
     <VideoView
       player={player}
-      nativeControls={controls}
+      nativeControls={false}
       allowsVideoFrameAnalysis={false}
-      style={[styles.fill, !playing && styles.unseen]}
-      onFirstFrameRender={() => setPlaying(true)}
+      style={[styles.fill, !rendered && styles.unseen]}
+      onFirstFrameRender={() => setRendered(true)}
     />
   );
 }

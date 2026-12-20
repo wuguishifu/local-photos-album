@@ -22,8 +22,11 @@ const ICONS = {
   current: { ios: 'checkmark', android: 'check' },
   menu: { ios: 'sidebar.left', android: 'menu' },
   more: { ios: 'ellipsis', android: 'more_horiz' },
+  muted: { ios: 'speaker.slash.fill', android: 'volume_off' },
+  pause: { ios: 'pause.fill', android: 'pause' },
   picture: { ios: 'photo', android: 'image' },
   play: { ios: 'play.fill', android: 'play_arrow' },
+  sound: { ios: 'speaker.wave.2.fill', android: 'volume_up' },
 } as const satisfies Record<string, SymbolViewProps['name']>;
 
 export function Icon({

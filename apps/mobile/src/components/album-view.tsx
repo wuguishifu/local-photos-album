@@ -176,6 +176,7 @@ function Contents({ library, albumId, session }: Props & { session: string }) {
                 <Image
                   source={media(library, session, card.previews[0], 'thumb')}
                   style={StyleSheet.absoluteFill}
+                  contentFit="cover"
                   recyclingKey={`${card.id}`}
                   transition={150}
                 />

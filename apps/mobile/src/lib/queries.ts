@@ -19,6 +19,13 @@ export const queryClient = new QueryClient({
   },
 });
 
+/** Asks again for what couldn't reach its server, as the tailnet connects. */
+export const refetchUnreachable = () =>
+  queryClient.refetchQueries({
+    predicate: ({ state }) =>
+      state.error instanceof HttpError && state.error.status === 0,
+  });
+
 /** An album, or the library itself if `id` is null. */
 export const useAlbum = (library: Library, id: number | null) =>
   useQuery({
