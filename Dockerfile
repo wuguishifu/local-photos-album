@@ -28,6 +28,7 @@ ENV RUSTUP_TOOLCHAIN=${RUST_VERSION} \
 WORKDIR /build
 COPY rust-toolchain.toml Cargo.toml Cargo.lock ./
 COPY src src
+COPY web web
 # The version the binary reports (src/lib.rs). Declared after the copies so a new version doesn't
 # invalidate them.
 ARG PHOTOS_VERSION

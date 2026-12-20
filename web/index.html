@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<title>{{title}}</title>
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/style.css">
+<script type="module" src="/assets/app.js"></script>
+</head>
+<body>
+<svg hidden>
+  <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5.1v13.8a1 1 0 0 0 1.5.9l11-6.9a1 1 0 0 0 0-1.8l-11-6.9A1 1 0 0 0 8 5.1Z"/></symbol>
+  <symbol id="picture" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m3.5 18 5-5 3.5 3.5 4-4 4.5 4.5"/></g></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="left" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="m14.5 5-7 7 7 7"/></symbol>
+  <symbol id="right" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="m9.5 5 7 7-7 7"/></symbol>
+  <symbol id="download" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19.5h14"/></symbol>
+</svg>
+
+<header id="bar" hidden>
+  <nav id="trail" aria-label="Albums"></nav>
+  <div class="actions">
+    <button id="scan" type="button">Scan</button>
+    <button id="logout" type="button">Sign out</button>
+  </div>
+  <progress id="progress" hidden aria-label="Scan progress"></progress>
+</header>
+
+<main id="main"></main>
+
+<form id="login" hidden>
+  <h1>{{title}}</h1>
+  <label>Username <input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+  <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+  <p class="error" role="alert"></p>
+  <button type="submit" class="primary">Sign in</button>
+</form>
+
+<dialog id="viewer" aria-label="Viewer">
+  <div class="stage" tabindex="-1" autofocus></div>
+  <div class="top">
+    <p class="caption"><strong></strong><span></span></p>
+    <a class="icon" data-do="download" aria-label="Download the original" title="Download the original"><svg><use href="#download"/></svg></a>
+    <button class="icon" type="button" data-do="close" aria-label="Close" title="Close"><svg><use href="#close"/></svg></button>
+  </div>
+  <button class="icon side" type="button" data-do="previous" aria-label="Previous"><svg><use href="#left"/></svg></button>
+  <button class="icon side" type="button" data-do="next" aria-label="Next"><svg><use href="#right"/></svg></button>
+</dialog>
+
+<div id="notice" role="status"></div>
+<noscript>This page needs JavaScript.</noscript>
+</body>
+</html>

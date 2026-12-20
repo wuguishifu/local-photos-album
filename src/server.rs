@@ -12,6 +12,7 @@ use crate::auth;
 use crate::browse;
 use crate::config::Config;
 use crate::scan;
+use crate::website;
 
 /// How long open requests (a video being watched, say) get to finish after a stop signal. Docker
 /// kills a container 10 seconds after asking it to stop.
@@ -31,6 +32,10 @@ pub fn router(app: AppState) -> Router {
         .merge(private)
         .route("/api/login", post(auth::login))
         .route("/api/logout", post(auth::logout))
+        // The page itself isn't secret: what it shows comes from the API.
+        .route("/", get(website::page))
+        .route("/albums/{id}", get(website::page))
+        .route("/assets/{name}", get(website::asset))
         .route("/healthz", get(|| async { "ok" }))
         .layer(middleware::from_fn(auth::require_own_page))
         .with_state(app)

@@ -12,6 +12,7 @@ use crate::db::{self, Db};
 use crate::media::{Generated, Tools};
 use crate::scan::Scanner;
 use crate::users;
+use crate::website::Website;
 
 pub type AppState = Arc<App>;
 
@@ -25,6 +26,7 @@ pub struct App {
     pub password_checks: Semaphore,
     pub tools: Tools,
     pub scanner: Scanner,
+    pub website: Website,
 }
 
 impl App {
@@ -38,6 +40,7 @@ impl App {
             ffprobe: config.ffprobe.clone(),
             generated: Generated::new(&config.data),
         };
+        let website = Website::new(&config.title);
         Ok(Arc::new(Self {
             config,
             db,
@@ -45,6 +48,7 @@ impl App {
             password_checks: Semaphore::new(1),
             tools,
             scanner: Scanner::default(),
+            website,
         }))
     }
 }

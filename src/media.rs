@@ -70,10 +70,20 @@ impl Generated {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Date {
+    /// Seconds since 1970, for ordering. Without a time zone, which is common in Exif, the date
+    /// is taken to be in UTC.
+    pub at: i64,
+    /// What the clock said where it was taken, as if that were UTC. `None` if the file only has
+    /// the date in UTC, which doesn't tell.
+    pub local: Option<i64>,
+}
+
 #[derive(Debug, Default)]
 pub struct Info {
-    /// Seconds since 1970, if the file says when it was taken.
-    pub taken_at: Option<i64>,
+    /// If the file says.
+    pub taken_at: Option<Date>,
     pub duration_ms: Option<i64>,
     /// Why there's a thumbnail but no preview.
     pub preview_error: Option<String>,
@@ -273,7 +283,7 @@ impl Tools {
         }
         Ok(Info {
             // Cameras whose clock was never set write the year their format counts from.
-            taken_at: taken_at.filter(|date| *date > 366 * 24 * 60 * 60),
+            taken_at: taken_at.filter(|date| date.at > 366 * 24 * 60 * 60),
             duration_ms: (seconds > 0.0).then_some((seconds * 1000.0) as i64),
             preview_error: self.clips(id, source, seconds).await.err(),
         })
@@ -573,7 +583,7 @@ async fn read_start(mut stream: impl AsyncRead + Unpin, limit: u64) -> Vec<u8> {
 }
 
 /// A photo's format, orientation and date, the last two if it has Exif with them in it.
-fn read_photo(path: &Path) -> std::io::Result<(Option<Format>, Option<Orientation>, Option<i64>)> {
+fn read_photo(path: &Path) -> std::io::Result<(Option<Format>, Option<Orientation>, Option<Date>)> {
     let mut head = Vec::new();
     fs::File::open(path)?.take(16).read_to_end(&mut head)?;
     let format = sniff(&head);
@@ -603,9 +613,8 @@ fn read_photo(path: &Path) -> std::io::Result<(Option<Format>, Option<Orientatio
     Ok((format, orientation, taken_at))
 }
 
-/// Seconds since 1970 of a date like Exif's `2021:05:06 07:08:09` or FFmpeg's
-/// `2021-05-06T07:08:09.000000Z`. One without a time zone, which is common in Exif, counts as UTC.
-fn parse_date(date: &str, offset: Option<&str>) -> Option<i64> {
+/// Reads a date like Exif's `2021:05:06 07:08:09` or FFmpeg's `2021-05-06T07:08:09.000000Z`.
+fn parse_date(date: &str, offset: Option<&str>) -> Option<Date> {
     let number = |range: std::ops::Range<usize>| date.get(range)?.parse::<i64>().ok();
     let (year, month, day) = (number(0..4)?, number(5..7)?, number(8..10)?);
     let (hour, minute, second) = (number(11..13)?, number(14..16)?, number(17..19)?);
@@ -623,7 +632,11 @@ fn parse_date(date: &str, offset: Option<&str>) -> Option<i64> {
         .or_else(|| date.get(19..))
         .and_then(parse_offset)
         .unwrap_or(0);
-    Some(days * 86_400 + hour * 3600 + minute * 60 + second - offset)
+    let local = days * 86_400 + hour * 3600 + minute * 60 + second;
+    Some(Date {
+        at: local - offset,
+        local: (!date.ends_with('Z')).then_some(local),
+    })
 }
 
 /// The seconds in a time zone like `+02:00` or `-0800`, after any fraction of a second.
@@ -640,7 +653,7 @@ mod tests {
 
     #[test]
     fn parses_dates() {
-        let date = |text, offset| parse_date(text, offset);
+        let date = |text, offset| parse_date(text, offset).map(|date| date.at);
         assert_eq!(date("1970:01:01 00:00:00", None), Some(0));
         assert_eq!(date("2021:05:06 07:08:09", None), Some(1_620_284_889));
         assert_eq!(
@@ -663,6 +676,11 @@ mod tests {
         ] {
             assert_eq!(date(bad, None), None, "{bad}");
         }
+
+        let local = |text, offset| parse_date(text, offset).unwrap().local;
+        assert_eq!(local("2021:05:06 07:08:09", Some("+02:00")), Some(1_620_284_889));
+        assert_eq!(local("2021-05-06T07:08:09-0800", None), Some(1_620_284_889));
+        assert_eq!(local("2021-05-06T07:08:09.000000Z", None), None);
     }
 
     #[test]

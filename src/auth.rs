@@ -20,7 +20,6 @@ pub struct Login {
 #[derive(Serialize)]
 pub struct Session {
     username: String,
-    title: String,
 }
 
 /// The signed-in user, for handlers behind [`require_user`].
@@ -58,14 +57,8 @@ pub async fn logout(State(app): State<AppState>, headers: HeaderMap) -> Result<R
     Ok((StatusCode::NO_CONTENT, [(SET_COOKIE, cookie)]).into_response())
 }
 
-pub async fn session(
-    State(app): State<AppState>,
-    Extension(User(username)): Extension<User>,
-) -> Json<Session> {
-    Json(Session {
-        username,
-        title: app.config.title.clone(),
-    })
+pub async fn session(Extension(User(username)): Extension<User>) -> Json<Session> {
+    Json(Session { username })
 }
 
 /// Lets a request through only with a session.

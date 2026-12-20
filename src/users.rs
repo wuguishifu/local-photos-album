@@ -202,7 +202,11 @@ pub fn end_session(connection: &Connection, token: &str) -> rusqlite::Result<()>
 }
 
 fn token_hash(token: &str) -> String {
-    hex(&Sha256::digest(token.as_bytes()))
+    sha256_hex(token)
+}
+
+pub fn sha256_hex(text: &str) -> String {
+    hex(&Sha256::digest(text.as_bytes()))
 }
 
 pub fn random_hex<const BYTES: usize>() -> String {

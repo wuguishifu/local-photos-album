@@ -230,19 +230,20 @@ async fn process(app: &AppState, id: i64) -> rusqlite::Result<bool> {
             let info = info.unwrap_or_default();
             // Nothing if the file was changed in the meantime.
             c.prepare_cached(
-                "UPDATE items SET taken_at = ifnull(?3, taken_at), duration_ms = ?4, has_thumb = ?5,
+                "UPDATE items SET taken_at = ifnull(?3, taken_at), taken_local = ?9, duration_ms = ?4, has_thumb = ?5,
                      has_preview = ?6, done = ?7, error = ?8
                  WHERE id = ?1 AND mtime_ms = ?2",
             )?
             .execute(params![
                 id,
                 mtime_ms,
-                info.taken_at,
+                info.taken_at.map(|date| date.at),
                 info.duration_ms,
                 has_thumb,
                 is_video && ok,
                 ok,
-                error
+                error,
+                info.taken_at.and_then(|date| date.local)
             ])
         })
         .await?;
