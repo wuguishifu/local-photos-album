@@ -85,6 +85,9 @@ private final class TailnetVideoLoader: NSObject, AVAssetResourceLoaderDelegate,
       let start = data.requestedOffset
       let end = data.requestsAllDataToEndOfResource ? "" : "\(start + Int64(data.requestedLength) - 1)"
       request.setValue("bytes=\(start)-\(end)", forHTTPHeaderField: "Range")
+    } else {
+      // Only the video's type and size are wanted, which come with any part of it.
+      request.setValue("bytes=0-1", forHTTPHeaderField: "Range")
     }
     let task = session.dataTask(with: request)
     requests[task] = loadingRequest
@@ -126,6 +129,13 @@ private final class TailnetVideoLoader: NSObject, AVAssetResourceLoaderDelegate,
       // "bytes 0-1/5000"
       let total = response.value(forHTTPHeaderField: "Content-Range")?.split(separator: "/").last.flatMap { Int64($0) }
       information.contentLength = total ?? response.expectedContentLength
+    }
+    // Even a server that ignored the range has answered all that was asked, then.
+    if request.dataRequest == nil {
+      requests[dataTask] = nil
+      request.finishLoading()
+      completionHandler(.cancel)
+      return
     }
     completionHandler(.allow)
   }
