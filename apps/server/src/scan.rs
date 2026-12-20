@@ -316,6 +316,11 @@ pub(crate) mod tests {
         picture("plain.jpg");
         picture("scan.tiff");
         picture("plain.png");
+        ffmpeg(
+            &client,
+            &["-f", "lavfi", "-i", "color=gray:s=4000x1000", "-frames:v", "1"],
+            &album.join("panorama.jpg"),
+        );
         let turned = with_exif(&std::fs::read(album.join("plain.jpg")).unwrap());
         // An awkward name, and an extension that isn't what it is.
         std::fs::write(album.join("100%03d it's.jpg"), &turned).unwrap();
@@ -447,8 +452,8 @@ pub(crate) mod tests {
     async fn generates_what_the_library_needs() {
         let Some(client) = library() else { return };
         let status = scan(&client).await;
-        assert_eq!(status["added"], 10, "{status}");
-        assert_eq!(status["processed"], 10, "{status}");
+        assert_eq!(status["added"], 11, "{status}");
+        assert_eq!(status["processed"], 11, "{status}");
         assert_eq!(status["failed"], 1, "only broken.jpg: {status}");
         assert_eq!(status["error"], Value::Null);
 
@@ -472,7 +477,12 @@ pub(crate) mod tests {
             assert_eq!(size(&client, &generated.thumb(id)), expected, "{name}");
             assert_eq!(quarters(&client, &generated.thumb(id)), upright, "{name}");
         }
-        for (name, expected) in [("scan.tiff", "mjpeg,534,400"), ("short.mp4", "mjpeg,640,360")] {
+        // A panorama's longer side is what's limited.
+        for (name, expected) in [
+            ("scan.tiff", "mjpeg,534,400"),
+            ("short.mp4", "mjpeg,640,360"),
+            ("panorama.jpg", "mjpeg,800,200"),
+        ] {
             assert_eq!(
                 size(&client, &generated.thumb(id(&client, name))),
                 expected,
@@ -574,7 +584,7 @@ pub(crate) mod tests {
         let status = start(&client, r#"{"regenerate":true}"#).await;
         assert_eq!(
             (&status["regenerate"], &status["processed"], &status["failed"]),
-            (&true.into(), &10.into(), &1.into()),
+            (&true.into(), &11.into(), &1.into()),
             "{status}"
         );
         assert!(thumb.exists());

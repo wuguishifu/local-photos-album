@@ -14,8 +14,8 @@ use tokio::process::Command;
 /// A thumbnail's shorter side: a grid cell on a high density screen, which crops it to a square. It
 /// keeps the item's shape, so that the viewer can show it in place until the rest arrives.
 const THUMB: u32 = 400;
-/// A thumbnail's longer side at most, for panoramas.
-const THUMB_LONGEST: u32 = 1200;
+/// A thumbnail's longer side at most, for panoramas and tall screenshots. Their shorter side is less.
+const THUMB_LONGEST: u32 = 800;
 /// Previews are squares of this many pixels, to play over a thumbnail in the grid.
 const SQUARE: u32 = 400;
 /// The longest side of the JPEG made of a photo browsers can't show.
