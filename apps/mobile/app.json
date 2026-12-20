@@ -12,7 +12,7 @@
       "bundleIdentifier": "dev.wuguishifu.photos",
       "supportsTablet": true,
       "config": {
-        "usesNonExemptEncryption": false
+        "usesNonExemptEncryption": true
       },
       "infoPlist": {
         "NSAppTransportSecurity": {
