@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { candidates, isPrivate, pageTitle, sessionCookie } from './address.ts';
+import {
+  candidates,
+  isPrivate,
+  isSafe,
+  pageTitle,
+  sessionCookie,
+} from './address.ts';
 
 const origins = (typed: string) => candidates(typed).map((url) => url.origin);
 
@@ -53,6 +59,17 @@ test('private hosts', () => {
   ]) {
     assert.equal(isPrivate(host), false, host);
   }
+});
+
+test('plain http is only used if asked for, or on a private host', () => {
+  const safe = (typed: string, found: string) => isSafe(new URL(found), typed);
+  assert.equal(safe('photos.example.com', 'https://photos.example.com'), true);
+  assert.equal(safe('photos.example.com', 'http://photos.example.com'), false);
+  assert.equal(safe('nas.local:8080', 'http://nas.local:8080'), true);
+  assert.equal(safe('http://example.com', 'http://example.com'), true);
+  // Redirected from HTTPS, which was asked for.
+  assert.equal(safe('https://example.com', 'http://example.com'), false);
+  assert.equal(safe(' HTTPS://nas.local', 'http://nas.local'), false);
 });
 
 test('the session is found among other cookies', () => {

@@ -15,9 +15,19 @@ export function candidates(typed: string): URL[] {
 }
 
 /**
- * Whether a host is on a home network or a VPN, where plain HTTP is normal. Anywhere else it's only
- * used if it was asked for, so that a password is never sent in the clear by surprise.
+ * Whether the server that was found, after any redirects, is one to send a password to. Over plain
+ * HTTP, that's only if it was asked for, or if nothing was and the host is private.
  */
+export function isSafe(found: URL, typed: string): boolean {
+  if (found.protocol === 'https:') return true;
+  const scheme = typed
+    .trim()
+    .match(/^https?:\/\//i)?.[0]
+    .toLowerCase();
+  return scheme ? scheme === 'http://' : isPrivate(found.hostname);
+}
+
+/** Whether a host is on a home network or a VPN, where plain HTTP is normal. */
 export function isPrivate(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (host.includes(':')) return /^(::1$|f[cd]|fe[89ab])/.test(host);

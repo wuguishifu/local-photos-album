@@ -26,7 +26,11 @@ export const useAlbum = (library: Library, id: number | null) =>
   });
 
 /** What's directly in an album, oldest first, loaded a page at a time. */
-export const useItems = (library: Library, album: number, enabled = true) =>
+export const useItems = (
+  library: Library,
+  album: number,
+  options: { enabled?: boolean; refetchOnMount?: boolean } = {},
+) =>
   useInfiniteQuery({
     queryKey: [library.id, 'items', album],
     queryFn: ({ pageParam }) =>
@@ -36,5 +40,5 @@ export const useItems = (library: Library, album: number, enabled = true) =>
       ),
     initialPageParam: '',
     getNextPageParam: (page) => page.next,
-    enabled,
+    ...options,
   });

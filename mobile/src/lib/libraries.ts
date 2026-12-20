@@ -31,10 +31,7 @@ let state = load();
 const listeners = new Set<() => void>();
 
 function load(): State {
-  const stored = Storage.getItemSync(STORAGE_KEY);
-  const { libraries, currentId }: Omit<State, 'sessions'> = stored
-    ? JSON.parse(stored)
-    : { libraries: [], currentId: null };
+  const { libraries, currentId } = loadList();
   const sessions: State['sessions'] = {};
   for (const { id } of libraries) {
     try {
@@ -46,6 +43,17 @@ function load(): State {
     }
   }
   return { libraries, currentId, sessions };
+}
+
+function loadList(): Omit<State, 'sessions'> {
+  const stored = Storage.getItemSync(STORAGE_KEY);
+  try {
+    if (stored) return JSON.parse(stored);
+  } catch (error) {
+    // Starting over beats crashing every time the app is opened.
+    console.error("Couldn't read the list of libraries", error);
+  }
+  return { libraries: [], currentId: null };
 }
 
 function update(next: Partial<State>) {

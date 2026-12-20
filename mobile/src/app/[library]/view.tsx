@@ -74,6 +74,8 @@ function Viewer({ library, session, album, first }: ViewerProps) {
   const { data, hasNextPage, isFetching, fetchNextPage } = useItems(
     library,
     album,
+    // What a scan added would move everything along, and show another photo than the one opened.
+    { refetchOnMount: false },
   );
   const items = data?.pages.flatMap((page) => page.items) ?? [];
   const [index, setIndex] = useState(() =>

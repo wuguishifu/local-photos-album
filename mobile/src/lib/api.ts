@@ -1,6 +1,6 @@
 // Talking to a library's server. The types are what `src/browse.rs` sends.
 
-import { candidates, isPrivate, pageTitle, sessionCookie } from './address';
+import { candidates, isSafe, pageTitle, sessionCookie } from './address';
 import { endSession, getSession, type Library } from './libraries';
 
 export type Picture = { id: number; version: number };
@@ -127,11 +127,10 @@ export async function findServer(
     // One that answered says more than one that didn't.
     throw errors.find(({ status }) => status) ?? errors[0];
   }
-  const { protocol, hostname } = new URL(found);
-  if (urls.length > 1 && protocol === 'http:' && !isPrivate(hostname)) {
+  if (!isSafe(new URL(found), typed)) {
     throw new HttpError(
       0,
-      'This server has no encryption (HTTPS), so others could read your password. To use it anyway, put http:// in front of the address.',
+      'This server has no encryption (HTTPS), so others could read your password. To use it anyway, start the address with http://.',
     );
   }
   const title = await send(`${found}/`).then(

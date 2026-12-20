@@ -47,7 +47,9 @@ function Contents({ library, albumId, session }: Props & { session: string }) {
   const [refreshing, setRefreshing] = useState(false);
 
   const album = useAlbum(library, albumId);
-  const items = useItems(library, album.data?.id ?? 0, !!album.data?.items);
+  const items = useItems(library, album.data?.id ?? 0, {
+    enabled: !!album.data?.items,
+  });
 
   const albumColumns = Math.max(2, Math.floor(width / 190));
   const itemColumns = Math.max(3, Math.floor(width / 130));
