@@ -254,10 +254,15 @@ async fn process(app: &AppState, id: i64) -> rusqlite::Result<bool> {
             let has_thumb = info.is_some();
             let info = info.unwrap_or_default();
             // Nothing if the file was changed in the meantime. The version goes up with what was
-            // made, which may have replaced what was there.
+            // made, which may have replaced what was there. What wasn't made again keeps what it
+            // had: regenerating can fail where the last time didn't, and the old files are still
+            // there. A file that changed has nothing to keep.
             c.prepare_cached(
-                "UPDATE items SET taken_at = ifnull(?3, taken_at), taken_local = ?9, duration_ms = ?4, has_thumb = ?5,
-                     has_preview = ?6, done = ?7, error = ?8, version = version + 1
+                "UPDATE items SET taken_at = ifnull(?3, taken_at),
+                     taken_local = CASE WHEN ?5 THEN ?9 ELSE taken_local END,
+                     duration_ms = CASE WHEN ?5 THEN ?4 ELSE duration_ms END,
+                     has_thumb = ?5 OR has_thumb, has_preview = CASE WHEN ?7 THEN ?6 ELSE has_preview END,
+                     done = ?7, error = ?8, version = version + 1
                  WHERE id = ?1 AND mtime_ms = ?2",
             )?
             .execute(params![
@@ -592,6 +597,37 @@ pub(crate) mod tests {
         for ((id, old), (_, new)) in before.iter().zip(versions()) {
             assert!(new > *old, "item {id}");
         }
+
+        // One that can't be made again keeps what it had. The scan only sees the change in it if
+        // its size or time does.
+        let path = client.app.config.library.join("friends/alice/plain.jpg");
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        let modified = file.metadata().unwrap().modified().unwrap();
+        let length = file.metadata().unwrap().len() as usize;
+        std::fs::write(&path, vec![b'x'; length]).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        let status = start(&client, r#"{"regenerate":true}"#).await;
+        assert_eq!(
+            (&status["changed"], &status["failed"]),
+            (&0.into(), &2.into()),
+            "{status}"
+        );
+        let plain = id(&client, "plain.jpg");
+        let has_thumb: bool = client
+            .app
+            .db
+            .with(|c| {
+                c.query_row("SELECT has_thumb FROM items WHERE id = ?1", [plain], |row| {
+                    row.get(0)
+                })
+            })
+            .unwrap();
+        assert!(has_thumb && client.app.tools.generated.thumb(plain).exists());
     }
 
     #[tokio::test]
