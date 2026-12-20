@@ -271,8 +271,8 @@ pub(crate) mod tests {
             "it's still in the queue"
         );
         drop(turn);
-        while client.app.password_queue.available_permits() < places {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+        let all = client.app.password_queue.acquire_many(places as u32);
+        let finished = tokio::time::timeout(Duration::from_secs(10), all).await;
+        assert!(finished.is_ok(), "it gives its place back");
     }
 }
