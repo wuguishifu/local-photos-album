@@ -52,10 +52,13 @@ export function VideoControls({
     currentOffsetFromLive: null,
     bufferedPosition: player.bufferedPosition,
   });
-  const [duration, setDuration] = useState(player.duration);
+  // Swiping from one video to the next gives these the next one's player, whose length is only
+  // known once it's loaded.
+  const [loaded, setLoaded] = useState({ player, duration: player.duration });
   useEventListener(player, 'sourceLoad', ({ duration }) =>
-    setDuration(duration),
+    setLoaded({ player, duration }),
   );
+  const duration = loaded.player === player ? loaded.duration : player.duration;
   useEffect(() => {
     player.timeUpdateEventInterval = 0.25;
   }, [player]);
@@ -77,8 +80,7 @@ export function VideoControls({
 
   const [trackWidth, setTrackWidth] = useState(1);
   const seekTo = (x: number) => {
-    const time =
-      Math.min(Math.max(x / trackWidth, 0), 1) * (duration || player.duration);
+    const time = Math.min(Math.max(x / trackWidth, 0), 1) * duration;
     setScrubbed(time);
     player.currentTime = time;
   };
