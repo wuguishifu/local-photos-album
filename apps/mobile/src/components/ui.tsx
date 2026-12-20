@@ -18,7 +18,7 @@ import { useColors } from '@/lib/theme';
 
 const ICONS = {
   add: { ios: 'plus', android: 'add' },
-  close: { ios: 'xmark', android: 'close' },
+  back: { ios: 'chevron.left', android: 'arrow_back' },
   current: { ios: 'checkmark', android: 'check' },
   menu: { ios: 'sidebar.left', android: 'menu' },
   more: { ios: 'ellipsis', android: 'more_horiz' },

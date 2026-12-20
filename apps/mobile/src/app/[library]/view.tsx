@@ -1,10 +1,16 @@
 // One photo or video at a time, over the whole screen. Swiping goes through the album.
 
-import { useEvent } from 'expo';
+import { useEvent, useEventListener } from 'expo';
 import { Image } from 'expo-image';
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -17,21 +23,36 @@ import {
 } from 'react-native';
 import {
   GestureDetector,
+  GestureHandlerRootView,
   useExclusiveGestures,
   useTapGesture,
 } from 'react-native-gesture-handler';
+import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { IconButton } from '@/components/ui';
+import { VIEWER_BAR, ViewerBar } from '@/components/viewer-bar';
 import { type Item, media } from '@/lib/api';
-import { takenAt } from '@/lib/format';
 import { type Library, useLibrary, useSession } from '@/lib/libraries';
 import { useItems } from '@/lib/queries';
+import { setViewerStatusBar } from '@/lib/status-bar';
+import { measureTile, setShowing, takeOpeningRect } from '@/zoom/tiles';
+import {
+  fitInside,
+  type Size,
+  useZoomTransition,
+  ZoomItem,
+} from '@/zoom/transition';
 
-const BAR = 56;
 const MAX_ZOOM = 5;
 const DOUBLE_TAP = 2.5;
-const PULL_TO_CLOSE = 70;
+/** How long opening waits for the thumbnail to be on screen before it goes anyway. */
+const OPEN_WAIT_MS = 150;
+
+/**
+ * The shape of every photo and video that's been opened. The server doesn't say, so it's only known
+ * once one has loaded, and remembering it lets it open in the right shape the next time.
+ */
+const shapes = new Map<string, Size>();
 
 export default function ViewScreen() {
   const params = useLocalSearchParams<{
@@ -69,7 +90,6 @@ type ViewerProps = {
 
 function Viewer({ library, session, album, first }: ViewerProps) {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const { data, hasNextPage, isFetching, fetchNextPage } = useItems(
     library,
@@ -84,11 +104,107 @@ function Viewer({ library, session, album, first }: ViewerProps) {
       items.findIndex(({ id }) => id === first),
     ),
   );
-  const [bare, setBare] = useState(false);
-  const list = useRef<FlatList<Item>>(null);
   const current = items[index];
 
+  const [from] = useState(takeOpeningRect);
+  const [opened, setOpened] = useState(false);
+  const [bare, setBare] = useState(false);
+  const [zoomed, setZoomed] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [closing, setClosing] = useState(false);
+  /** Closing waits for the photo to zoom out, so that it's whole when it starts. */
+  const [zoomingOut, setZoomingOut] = useState(false);
+  const closed = useRef(false);
+
+  // Only counts up, to draw again when a shape is added.
+  const [, setShapesSeen] = useState(0);
+  const shapeKey = (item: Item) => `${library.id}/${item.id}/${item.version}`;
+  const learnShape = (item: Item, { width, height }: Size) => {
+    if (!width || !height || shapes.has(shapeKey(item))) return;
+    shapes.set(shapeKey(item), { width, height });
+    setShapesSeen((seen) => seen + 1);
+  };
+  // The video player has buttons in its corners, which would be under the bar's. As much is left out
+  // at the bottom, because what opens and closes has to be in the middle.
+  const videoHeight = height - 2 * (useSafeAreaInsets().top + VIEWER_BAR);
+  const fitted = (item: Item | undefined) =>
+    fitInside(item && shapes.get(shapeKey(item)), {
+      width,
+      height: item?.video ? videoHeight : height,
+    });
+
+  const transition = useZoomTransition({
+    from,
+    fitted: fitted(current),
+    flight: {
+      thumb: current?.thumb
+        ? media(library, session, current, 'thumb')
+        : undefined,
+      display:
+        current && !current.video
+          ? media(library, session, current, 'display')
+          : undefined,
+    },
+    chrome: !bare,
+    dragEnabled: !zoomed && !closing,
+    staysToLand: !!current?.video,
+    findTarget: () =>
+      current ? measureTile(`${current.id}`) : Promise.resolve(undefined),
+    onDrag: setDragging,
+    onClosing: () => setClosing(true),
+    onClosed: () => {
+      closed.current = true;
+      router.back();
+    },
+  });
+
+  // Opens once there's something of the item to open, whose square stays until then.
+  const { open, close } = transition;
+  const started = useRef(false);
+  const startOpening = () => {
+    if (started.current) return;
+    started.current = true;
+    open();
+    setOpened(true);
+  };
+  useEffect(() => {
+    const timer = setTimeout(startOpening, OPEN_WAIT_MS);
+    return () => clearTimeout(timer);
+    // Once, as it's first shown.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const currentId = current?.id;
+  useEffect(() => {
+    if (!opened || currentId === undefined) return;
+    // Two frames later, when the item is sure to have been drawn over its square. Emptied right
+    // away, the square can be seen empty for a frame.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setShowing(`${currentId}`));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [opened, currentId]);
+  // If it's closing, its square stays empty until the item lands in it.
+  useEffect(
+    () => () => {
+      if (!closed.current) setShowing(undefined);
+    },
+    [],
+  );
+
+  const back = () => {
+    if (zoomed) setZoomingOut(true);
+    else close();
+  };
+  const zoomChanged = (zoomed: boolean) => {
+    setZoomed(zoomed);
+    if (zoomed || !zoomingOut) return;
+    setZoomingOut(false);
+    close();
+  };
+
   // Turning the phone changes how wide a page is, and so where each one starts.
+  const list = useRef<FlatList<Item>>(null);
   const at = useRef(index);
   useEffect(() => {
     at.current = index;
@@ -106,89 +222,81 @@ function Viewer({ library, session, album, first }: ViewerProps) {
     }
   }, [index, items.length, hasNextPage, isFetching, fetchNextPage]);
 
+  // Once the album shows through, the status bar is as it is there.
+  const leaving = dragging || closing;
   // A video keeps the bar, because its own controls take the taps that would bring it back.
-  const hidden = bare && !current?.video;
-
+  const barShown = !bare || !!current?.video;
+  const statusBar = leaving ? null : barShown ? 'light' : 'hidden';
+  useEffect(() => setViewerStatusBar(statusBar), [statusBar]);
+  useEffect(() => () => setViewerStatusBar(null), []);
   return (
-    <View style={styles.viewer}>
-      <Stack.Screen
-        options={{
-          statusBarStyle: 'light',
-          statusBarAnimation: 'fade',
-          statusBarHidden: hidden,
-        }}
+    <GestureHandlerRootView style={styles.fill}>
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.backdrop, transition.backdropStyle]}
       />
-      <FlatList
-        ref={list}
-        data={items}
-        horizontal
-        pagingEnabled
-        showsHorizontalScrollIndicator={false}
-        contentInsetAdjustmentBehavior="never"
-        keyExtractor={({ id }) => `${id}`}
-        initialScrollIndex={index}
-        getItemLayout={(_, i) => ({
-          length: width,
-          offset: width * i,
-          index: i,
-        })}
-        initialNumToRender={1}
-        maxToRenderPerBatch={2}
-        windowSize={3}
-        extraData={[index, width, height, session]}
-        onMomentumScrollEnd={({ nativeEvent }) =>
-          setIndex(Math.round(nativeEvent.contentOffset.x / width))
-        }
-        renderItem={({ item, index: i }) => {
-          const props = {
-            item,
-            library,
-            session,
-            active: i === index,
-            width,
-            height,
-          };
-          return item.video ? (
-            <VideoPage {...props} />
-          ) : (
-            <PhotoPage
-              {...props}
-              onTap={() => setBare((bare) => !bare)}
-              onClose={() => router.back()}
+      <GestureDetector gesture={transition.gesture}>
+        <Animated.View style={[styles.frame, transition.frameStyle]}>
+          <Animated.View style={[styles.fill, transition.contentStyle]}>
+            <FlatList
+              ref={list}
+              data={items}
+              horizontal
+              pagingEnabled
+              scrollEnabled={!closing}
+              showsHorizontalScrollIndicator={false}
+              contentInsetAdjustmentBehavior="never"
+              keyExtractor={({ id }) => `${id}`}
+              initialScrollIndex={index}
+              getItemLayout={(_, i) => ({
+                length: width,
+                offset: width * i,
+                index: i,
+              })}
+              initialNumToRender={1}
+              maxToRenderPerBatch={2}
+              windowSize={3}
+              onMomentumScrollEnd={({ nativeEvent }) =>
+                setIndex(Math.round(nativeEvent.contentOffset.x / width))
+              }
+              renderItem={({ item, index: i }) => {
+                const props = {
+                  item,
+                  library,
+                  session,
+                  active: i === index,
+                  width,
+                  height,
+                  fitted: fitted(item),
+                  onShape: (shape: Size) => learnShape(item, shape),
+                  onShown: i === index ? startOpening : undefined,
+                };
+                return item.video ? (
+                  <VideoPage
+                    {...props}
+                    videoHeight={videoHeight}
+                    controls={!leaving}
+                  />
+                ) : (
+                  <PhotoPage
+                    {...props}
+                    zoomOut={zoomingOut}
+                    onTap={() => setBare((bare) => !bare)}
+                    onZoom={zoomChanged}
+                  />
+                );
+              }}
             />
-          );
-        }}
+          </Animated.View>
+        </Animated.View>
+      </GestureDetector>
+      <ViewerBar
+        item={current}
+        shown={barShown && !leaving}
+        onBack={back}
+        style={transition.chromeStyle}
       />
-      {!hidden && (
-        <View
-          style={[
-            styles.bar,
-            {
-              height: insets.top + BAR,
-              paddingTop: insets.top,
-              paddingLeft: insets.left + 16,
-              paddingRight: insets.right + 12,
-            },
-          ]}
-        >
-          <View style={styles.caption}>
-            <Text numberOfLines={1} style={styles.name}>
-              {current?.name}
-            </Text>
-            <Text numberOfLines={1} style={styles.date}>
-              {current && takenAt(current)}
-            </Text>
-          </View>
-          <IconButton
-            name="close"
-            label="Close"
-            size={20}
-            color="#fff"
-            onPress={() => router.back()}
-          />
-        </View>
-      )}
-    </View>
+    </GestureHandlerRootView>
   );
 }
 
@@ -200,6 +308,11 @@ type PageProps = {
   active: boolean;
   width: number;
   height: number;
+  /** Its size on screen, or a square until its shape is known. */
+  fitted: Size;
+  onShape: (shape: Size) => void;
+  /** When there's something of it on screen. */
+  onShown?: () => void;
 };
 
 function PhotoPage({
@@ -209,31 +322,39 @@ function PhotoPage({
   active,
   width,
   height,
+  fitted,
+  onShape,
+  onShown,
+  zoomOut,
   onTap,
-  onClose,
-}: PageProps & { onTap: () => void; onClose: () => void }) {
+  onZoom,
+}: PageProps & {
+  zoomOut: boolean;
+  onTap: () => void;
+  /** Only while it's active. */
+  onZoom: (zoomed: boolean) => void;
+}) {
   const scroll = useRef<ScrollViewInstance>(null);
   const [zoomed, setZoomed] = useState(false);
   const [state, setState] = useState<'loading' | 'shown' | 'failed'>('loading');
 
-  const zoomTo = (x: number, y: number, scale: number, animated: boolean) =>
-    scroll.current?.getScrollResponder()?.scrollResponderZoomTo({
-      x: x - width / scale / 2,
-      y: y - height / scale / 2,
-      width: width / scale,
-      height: height / scale,
-      animated,
-    });
+  const zoomTo = useCallback(
+    (x: number, y: number, scale: number, animated: boolean) =>
+      scroll.current?.getScrollResponder()?.scrollResponderZoomTo({
+        x: x - width / scale / 2,
+        y: y - height / scale / 2,
+        width: width / scale,
+        height: height / scale,
+        animated,
+      }),
+    [width, height],
+  );
   useEffect(() => {
-    if (active) return;
-    scroll.current?.getScrollResponder()?.scrollResponderZoomTo({
-      x: 0,
-      y: 0,
-      width,
-      height,
-      animated: false,
-    });
-  }, [active, width, height]);
+    if (!active) zoomTo(width / 2, height / 2, 1, false);
+  }, [active, width, height, zoomTo]);
+  useEffect(() => {
+    if (active && zoomOut) zoomTo(width / 2, height / 2, 1, true);
+  }, [active, zoomOut, width, height, zoomTo]);
 
   const twice = useTapGesture({
     numberOfTaps: 2,
@@ -255,104 +376,156 @@ function PhotoPage({
       contentContainerStyle={{ width, height }}
       maximumZoomScale={MAX_ZOOM}
       centerContent
-      alwaysBounceVertical
-      onScrollEndDrag={({ nativeEvent }) => {
-        if (!zoomed && nativeEvent.contentOffset.y < -PULL_TO_CLOSE) onClose();
-      }}
+      // A drag down closes the viewer, so the page mustn't move with it.
+      alwaysBounceVertical={false}
+      alwaysBounceHorizontal={false}
       contentInsetAdjustmentBehavior="never"
       showsHorizontalScrollIndicator={false}
       showsVerticalScrollIndicator={false}
-      scrollEventThrottle={32}
-      onScroll={({ nativeEvent }) =>
-        setZoomed((nativeEvent.zoomScale ?? 1) > 1.01)
-      }
+      scrollEventThrottle={16}
+      onScroll={({ nativeEvent }) => {
+        const now = (nativeEvent.zoomScale ?? 1) > 1.01;
+        if (now === zoomed) return;
+        setZoomed(now);
+        if (active) onZoom(now);
+      }}
     >
       <GestureDetector gesture={taps}>
         <View
           accessible
           accessibilityRole="image"
           accessibilityLabel={item.name}
-          style={styles.page}
+          style={styles.fill}
         >
-          {state === 'failed' ? (
-            <Text style={styles.failed}>This photo can’t be shown.</Text>
-          ) : (
-            <Image
-              source={media(library, session, item, 'display')}
-              style={StyleSheet.absoluteFill}
-              contentFit="contain"
-              // As many pixels as the screen has, until there's a reason for all of them.
-              allowDownscaling={!zoomed}
-              onLoad={() => setState('shown')}
-              onError={() => setState('failed')}
-            />
+          <ZoomItem fitted={fitted}>
+            {item.thumb && (
+              <Image
+                source={media(library, session, item, 'thumb')}
+                style={StyleSheet.absoluteFill}
+                cachePolicy="memory-disk"
+                onDisplay={onShown}
+              />
+            )}
+            {state !== 'failed' && (
+              <Image
+                source={media(library, session, item, 'display')}
+                style={StyleSheet.absoluteFill}
+                cachePolicy="memory-disk"
+                transition={{ duration: 150, skipOnCacheHit: 'all' }}
+                // As many pixels as the screen has, until there's a reason for all of them.
+                allowDownscaling={!zoomed}
+                onLoad={({ source }) => {
+                  setState('shown');
+                  onShape(source);
+                }}
+                onError={() => setState('failed')}
+              />
+            )}
+          </ZoomItem>
+          {state === 'failed' && !item.thumb && (
+            <View style={styles.over}>
+              <Text style={styles.failed}>This photo can’t be shown.</Text>
+            </View>
           )}
-          {state === 'loading' && <ActivityIndicator color="#fff" />}
+          {state === 'loading' && !item.thumb && (
+            <ActivityIndicator color="#fff" style={styles.over} />
+          )}
         </View>
       </GestureDetector>
     </ScrollView>
   );
 }
 
-function VideoPage({ active, ...props }: PageProps) {
-  const insets = useSafeAreaInsets();
-  const { item, library, session, width, height } = props;
+function VideoPage({
+  active,
+  videoHeight,
+  controls,
+  ...props
+}: PageProps & { videoHeight: number; controls: boolean }) {
+  const { item, library, session, width, height, onShown } = props;
   return (
     <View
-      style={[
-        styles.page,
-        {
-          width,
-          height,
-          paddingTop: insets.top + BAR,
-          paddingBottom: insets.bottom,
-        },
-      ]}
+      style={{
+        width,
+        height,
+        paddingVertical: (height - videoHeight) / 2,
+      }}
     >
-      {active ? (
-        <Video source={media(library, session, item, 'original')} />
-      ) : (
-        item.thumb && (
+      {item.thumb && (
+        // The middle of the video, so as wide or as high as it is.
+        <View style={[styles.over, styles.center]}>
           <Image
             source={media(library, session, item, 'thumb')}
-            style={styles.poster}
+            style={{
+              width: Math.min(props.fitted.width, props.fitted.height),
+              aspectRatio: 1,
+            }}
+            cachePolicy="memory-disk"
+            onDisplay={onShown}
           />
-        )
+        </View>
+      )}
+      {active && (
+        <Video
+          source={media(library, session, item, 'original')}
+          onShape={props.onShape}
+          controls={controls}
+        />
       )}
     </View>
   );
 }
 
-function Video({ source }: { source: ReturnType<typeof media> }) {
+function Video({
+  source,
+  onShape,
+  controls,
+}: {
+  /** Not while it closes, when they'd shrink along with it. */
+  controls: boolean;
+  source: ReturnType<typeof media>;
+  onShape: (shape: Size) => void;
+}) {
   const player = useVideoPlayer(source, (player) => player.play());
+  const [playing, setPlaying] = useState(false);
   const { status } = useEvent(player, 'statusChange', {
     status: player.status,
   });
+  useEventListener(player, 'statusChange', async ({ status }) => {
+    if (status !== 'readyToPlay') return;
+    // The size the player gives is from before the video is turned upright, and a frame's isn't.
+    const size = { maxWidth: 256, maxHeight: 256 };
+    const [frame] = await player
+      .generateThumbnailsAsync(0, size)
+      .catch(() => []);
+    if (frame) onShape(frame);
+  });
   if (status === 'error') {
     return (
-      <Text style={styles.failed}>This device can’t play this video.</Text>
+      <View style={[styles.over, styles.center, styles.dim]}>
+        <Text style={styles.failed}>This device can’t play this video.</Text>
+      </View>
     );
   }
-  return <VideoView player={player} style={styles.video} />;
+  return (
+    <VideoView
+      player={player}
+      nativeControls={controls}
+      allowsVideoFrameAnalysis={false}
+      style={[styles.fill, !playing && styles.unseen]}
+      onFirstFrameRender={() => setPlaying(true)}
+    />
+  );
 }
 
 const styles = StyleSheet.create({
-  viewer: { flex: 1, backgroundColor: '#000' },
-  page: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  poster: { width: 200, height: 200, borderRadius: 12, opacity: 0.6 },
-  video: { width: '100%', height: '100%' },
+  fill: { flex: 1 },
+  center: { alignItems: 'center', justifyContent: 'center' },
+  over: StyleSheet.absoluteFill,
+  unseen: { opacity: 0 },
+  dim: { backgroundColor: 'rgba(0, 0, 0, 0.6)' },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: '#000' },
+  // What shows of the screen while it opens and closes: the item, cropped to its square.
+  frame: { flex: 1, overflow: 'hidden' },
   failed: { padding: 32, color: '#fff', fontSize: 16, textAlign: 'center' },
-  bar: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
-  },
-  caption: { flex: 1 },
-  name: { color: '#fff', fontSize: 16, fontWeight: '600' },
-  date: { marginTop: 1, color: '#c3ccc7', fontSize: 13 },
 });
