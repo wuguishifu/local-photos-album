@@ -39,21 +39,16 @@ jobs:
       # write: pushing the mobile-vX.Y.Z tag that the next version counts from
       contents: write
     steps:
-      - name: Check branch
-        if: github.ref != 'refs/heads/main'
-        run: |
-          echo "::error::the app is released from main, not $GITHUB_REF_NAME"
-          exit 1
-
       # The version bump reads tags from the remote, so one commit is enough.
       - name: Checkout
         uses: actions/checkout@v7
         with:
           fetch-depth: 1
 
-      - name: Bump version
+      # A manual run is a stable release, so it has to run on main.
+      - name: Plan release
         id: version
-        uses: wuguishifu/version-bump-workflow@v1
+        uses: wuguishifu/version-bump-workflow/plan-release@v1
         with:
           bump-type: ${{ inputs.bump-type }}
           tag-prefix: mobile-v
