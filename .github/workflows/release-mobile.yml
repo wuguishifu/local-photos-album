@@ -1,11 +1,12 @@
 name: Release Mobile
 
-# Releases the mobile app when it's run by hand, bumping its version by the amount chosen. The release
-# itself is apps/mobile/.eas/workflows/build.yml, run on EAS's machines: it builds the app and
-# submits it to TestFlight. There are no over-the-air updates, so every change ships as a build.
+# Releases the mobile app when it's run by hand, bumping its version by the amount chosen. It builds
+# the app on one of GitHub's macOS runners (free for public repositories) with
+# wuguishifu/local-builds, which runs `eas build --local`, and submits it to TestFlight. There are no
+# over-the-air updates, so every change ships as a build.
 #
 # Versions come from mobile-vX.Y.Z tags, which this makes. The version in app.json is only what local
-# builds say; a release writes its own into the copy it uploads.
+# builds say; a release writes its own into the copy it builds.
 on:
   workflow_dispatch:
     inputs:
@@ -28,13 +29,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Only uploads the checkout and starts the EAS workflow: waiting would hold a runner through EAS's
-  # free-tier queue. So a failed EAS run doesn't fail this run. The EAS workflow sends a notification
-  # when it fails; its version's tag exists by then, so running this again releases the next one.
   release:
     name: Release mobile app
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # macOS 27, with every Xcode 27 release.
+    runs-on: xcode-27
+    # A build takes 20-40 minutes on a standard runner.
+    timeout-minutes: 90
     permissions:
       # write: pushing the mobile-vX.Y.Z tag that the next version counts from
       contents: write
@@ -55,7 +55,8 @@ jobs:
           # What the first TestFlight builds were, before there were tags.
           initial-version: 1.0.0
 
-      # Not committed: eas workflow:run uploads the working tree as it is.
+      # Not committed: the local build packs the working tree, uncommitted changes included. The
+      # build number is EAS's (appVersionSource is remote), so it still goes up by one each build.
       - name: Set version
         working-directory: apps/mobile
         env:
@@ -69,6 +70,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
 
+      # The build uses this Node and pnpm, not the ones in eas.json's profile.
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
@@ -76,24 +78,54 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 
-      # eas-cli needs them to read the app config.
+      # eas-cli needs them to read the app config. The build installs again in its own copy of the
+      # repository, from the store this fills.
       - name: Install packages
         run: pnpm install --frozen-lockfile
 
-      - name: Setup EAS
-        uses: expo/expo-github-action@v9
+      # Builds, submits to TestFlight, and waits for both. Testers get it once App Store Connect has
+      # processed it.
+      - name: Build and submit
+        id: build
+        uses: wuguishifu/local-builds@v1
         with:
-          eas-version: latest
-          token: ${{ secrets.EXPO_TOKEN }}
+          expo-token: ${{ secrets.EXPO_TOKEN }}
+          working-directory: apps/mobile
+          profile: production
+          submit: true
+          # The image's default is older than what the app is built with locally.
+          xcode-version: '27.3'
 
-      - name: Run EAS workflow
-        working-directory: apps/mobile
-        run: eas workflow:run .eas/workflows/build.yml --non-interactive
-
-      # Last, so a run that fails before the release starts can be run again for the same version.
+      # Last, so a run that fails before it can be run again for the same version.
       - name: Tag release
         env:
           TAG: ${{ steps.version.outputs.tag }}
         run: |
           git tag "$TAG" "$GITHUB_SHA"
           git push origin "refs/tags/$TAG"
+
+      # Sends through sapphire-web, with its API_TOKEN as the SAPPHIRE_WEB_API_TOKEN secret. Without
+      # the secret this only warns; GitHub's own email about the failed run still goes out.
+      - name: Notify about failed release
+        if: failure()
+        env:
+          SAPPHIRE_WEB_API_TOKEN: ${{ secrets.SAPPHIRE_WEB_API_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          KEY: photos-release-failed-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          if [ -z "$SAPPHIRE_WEB_API_TOKEN" ]; then
+            echo "::warning::SAPPHIRE_WEB_API_TOKEN isn't set, so no failure notification was sent"
+            exit 0
+          fi
+          jq -n --arg url "$RUN_URL" --arg key "$KEY" '{
+            channel: "general",
+            title: "Photo Albums release failed",
+            body: "Tap to open the workflow run on GitHub.",
+            url: $url,
+            ttlSeconds: 86400,
+            idempotencyKey: $key
+          }' | curl --fail-with-body --silent --show-error --retry 2 \
+            -X POST https://wuguishifu.dev/api/notifications \
+            -H "Authorization: Bearer $SAPPHIRE_WEB_API_TOKEN" \
+            -H 'Content-Type: application/json' \
+            -d @- || echo "::warning::Couldn't send the failure notification"
