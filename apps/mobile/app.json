@@ -28,7 +28,7 @@
       "package": "dev.wuguishifu.photos",
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon-foreground.png",
-        "backgroundColor": "#e8efe9"
+        "backgroundColor": "#e7eee7"
       }
     },
     "plugins": [
