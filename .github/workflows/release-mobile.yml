@@ -1,0 +1,104 @@
+name: Release Mobile
+
+# Releases the mobile app when it's run by hand, bumping its version by the amount chosen. The release
+# itself is apps/mobile/.eas/workflows/build.yml, run on EAS's machines: it builds the app and
+# submits it to TestFlight. There are no over-the-air updates, so every change ships as a build.
+#
+# Versions come from mobile-vX.Y.Z tags, which this makes. The version in app.json is only what local
+# builds say; a release writes its own into the copy it uploads.
+on:
+  workflow_dispatch:
+    inputs:
+      bump-type:
+        description: How far to bump from the latest release
+        required: true
+        type: choice
+        default: minor
+        options:
+          - major
+          - minor
+          - patch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-mobile
+  # Never cancel a release halfway through; queue the next run instead.
+  cancel-in-progress: false
+
+jobs:
+  # Only uploads the checkout and starts the EAS workflow: waiting would hold a runner through EAS's
+  # free-tier queue. So a failed EAS run doesn't fail this run. The EAS workflow sends a notification
+  # when it fails; its version's tag exists by then, so running this again releases the next one.
+  release:
+    name: Release mobile app
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      # write: pushing the mobile-vX.Y.Z tag that the next version counts from
+      contents: write
+    steps:
+      - name: Check branch
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::the app is released from main, not $GITHUB_REF_NAME"
+          exit 1
+
+      # The version bump reads tags from the remote, so one commit is enough.
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Bump version
+        id: version
+        uses: wuguishifu/version-bump-workflow@v1
+        with:
+          bump-type: ${{ inputs.bump-type }}
+          tag-prefix: mobile-v
+          # What the first TestFlight builds were, before there were tags.
+          initial-version: 1.0.0
+
+      # Not committed: eas workflow:run uploads the working tree as it is.
+      - name: Set version
+        working-directory: apps/mobile
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          jq --arg version "$VERSION" '.expo.version = $version' app.json > app.json.new
+          mv app.json.new app.json
+          echo "Releasing $VERSION"
+
+      # Reads the version from packageManager in package.json
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      # eas-cli needs them to read the app config.
+      - name: Install packages
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup EAS
+        uses: expo/expo-github-action@v9
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Run EAS workflow
+        working-directory: apps/mobile
+        run: eas workflow:run .eas/workflows/build.yml --non-interactive
+
+      # Last, so a run that fails before the release starts can be run again for the same version.
+      - name: Tag release
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          git tag "$TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG"
