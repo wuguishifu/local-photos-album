@@ -88,7 +88,7 @@ jobs:
       # released as a stable v1.
       - name: Build and submit
         id: build
-        uses: wuguishifu/local-builds@v1.0.2
+        uses: wuguishifu/local-builds@v1.0.3
         with:
           expo-token: ${{ secrets.EXPO_TOKEN }}
           working-directory: apps/mobile
