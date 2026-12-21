@@ -84,11 +84,10 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # Builds, submits to TestFlight, and waits for both. Testers get it once App Store Connect has
-      # processed it. Pinned to the prerelease that adds the compiler and pod caches until it's
-      # released as a stable v1.
+      # processed it.
       - name: Build and submit
         id: build
-        uses: wuguishifu/local-builds@v1.0.3
+        uses: wuguishifu/local-builds@v1
         with:
           expo-token: ${{ secrets.EXPO_TOKEN }}
           working-directory: apps/mobile
