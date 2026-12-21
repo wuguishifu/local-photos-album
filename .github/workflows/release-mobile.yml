@@ -33,7 +33,7 @@ jobs:
     name: Release mobile app
     # macOS 27, with every Xcode 27 release.
     runs-on: xcode-27
-    # A build takes 20-40 minutes on a standard runner.
+    # A build took 14 minutes on a standard runner before the action cached anything.
     timeout-minutes: 90
     permissions:
       # write: pushing the mobile-vX.Y.Z tag that the next version counts from
@@ -84,10 +84,11 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # Builds, submits to TestFlight, and waits for both. Testers get it once App Store Connect has
-      # processed it.
+      # processed it. Pinned to the prerelease that adds the compiler and pod caches until it's
+      # released as a stable v1.
       - name: Build and submit
         id: build
-        uses: wuguishifu/local-builds@v1
+        uses: wuguishifu/local-builds@v1.0.2
         with:
           expo-token: ${{ secrets.EXPO_TOKEN }}
           working-directory: apps/mobile
