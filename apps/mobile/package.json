@@ -20,7 +20,6 @@
     "expo-sqlite": "~58.0.19",
     "expo-symbols": "~58.0.5",
     "expo-system-ui": "~58.0.7",
-    "expo-updates": "~58.0.24",
     "expo-video": "~58.0.14",
     "expo-web-browser": "~58.1.0",
     "react": "19.3.0",

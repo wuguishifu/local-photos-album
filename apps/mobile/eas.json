@@ -9,14 +9,12 @@
       "pnpm": "12.8.1",
       "ios": {
         "image": "latest"
-      },
-      "channel": "base"
+      }
     },
     "production": {
       "extends": "base",
       "distribution": "store",
       "autoIncrement": true,
-      "channel": "production",
       "environment": "production"
     }
   },
