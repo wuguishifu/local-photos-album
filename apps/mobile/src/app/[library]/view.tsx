@@ -486,7 +486,10 @@ function Video({
   onShape: (shape: Size, exact: boolean) => void;
   onPlayer: (player: VideoPlayer | undefined) => void;
 }) {
-  const player = useVideoPlayer(source, (player) => player.play());
+  const player = useVideoPlayer(source, (player) => {
+    player.loop = true;
+    player.play();
+  });
   const [rendered, setRendered] = useState(false);
   const { status } = useEvent(player, 'statusChange', {
     status: player.status,
